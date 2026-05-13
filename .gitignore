@@ -1,0 +1,9 @@
+config.php
+*.log
+*.cache
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+vendor/
+node_modules/

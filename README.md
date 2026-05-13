@@ -1,0 +1,484 @@
+# Personal Knowledge MCP Server
+
+MCP Server สำหรับจัดเก็บความรู้และ context ให้ AI editor ใช้งานแบบ local-first
+พร้อม database tools แบบ read-only ในโปรเจกต์เดียวกัน
+เวอร์ชันนี้ออกแบบให้ใช้กับ **Now.js** + **Kotchasan** เป็นหลัก เพื่อให้ทุกโปรเจกต์ไปในทิศทางเดียวกัน
+ใช้ **PHP CLI** + **MySQL** + **MCP stdio transport**
+
+---
+
+## Requirements
+- PHP 8.0+
+- MySQL 5.7+ หรือ MariaDB 10.2+
+
+---
+
+## Setup
+
+### 1. สร้าง Database
+```bash
+mysql -u root -p < db/init.sql
+```
+
+ไฟล์นี้เป็น bootstrap เดียวสำหรับติดตั้งใหม่: schema + seed ชุดเริ่มต้นอยู่ในคำสั่งเดียว
+
+### 2. ตั้งค่า Config
+```bash
+cp config.example.php config.php
+# แก้ไข config.php ใส่ DB credentials ที่ถูกต้อง
+```
+
+`config.php` เป็นไฟล์ local-only สำหรับข้อมูลลับและถูกตั้งใจให้ ignore ตอน publish
+ให้ใช้ `config.example.php` เป็นต้นแบบสำหรับคนที่ clone โปรเจ็คจาก GitHub
+
+ถ้าต้องการให้ AI อ่านฐานข้อมูลอื่นผ่าน MCP server ตัวเดียวกัน ให้เพิ่ม read-only profiles ใน `db_tools.profiles`
+และควรใช้ DB user ที่มีสิทธิ์อ่านอย่างเดียวเท่านั้น
+
+ถ้าต้องการให้ profile เดียวเห็นทุก database ที่ DB user นั้นเข้าถึงได้ ให้เปิด `allow_all_databases => true`
+แล้วเลือก schema/database ตอนใช้งานผ่าน tool หรือหน้า admin
+
+ถ้าต้องการให้ AI อ่านไฟล์จาก workspace ผ่าน `file_context_*` ให้ตั้ง `file_context.allowed_paths`
+เป็น absolute paths ที่อนุญาตเท่านั้น
+
+ถ้าต้องการใช้ `run_code` ให้เปิด `run_code.enabled=true` และกำหนด `run_code.allowed_paths`
+เฉพาะโฟลเดอร์ที่อนุญาตให้ execute ได้จริงบนเครื่อง dev/local เท่านั้น
+
+ถ้าต้องการเปิด AI rewrite สำหรับบทความในหน้า admin ให้กำหนด `article_ai.profiles`
+ใน `config.php` โดยระบบรองรับ `manual`, `ollama`, `openai_compatible`, `google_gemini` และ `anthropic`
+ผ่าน config เดียวกัน
+
+### 3. ทดสอบ
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}' \
+  | php server.php
+```
+
+### 4. Import framework references
+```bash
+php admin/import_framework_refs.php
+```
+
+ตัว import นี้จะเติม `topic:*` tags ต่อไฟล์ให้อัตโนมัติจาก path/area/content เพื่อให้ `security_scan` และ retrieval ที่อิง framework หา reference ได้แม่นขึ้นกว่าการใช้ `LIKE` กว้าง ๆ อย่างเดียว
+
+ตัวอย่าง profile/flags:
+
+```bash
+# ดู profile ที่รองรับ
+php admin/import_framework_refs.php --list-profiles
+
+# import เฉพาะ Kotchasan core source
+php admin/import_framework_refs.php --only=kotchasan-core
+
+# import เฉพาะ docs ของ Now.js
+php admin/import_framework_refs.php --only=nowjs-docs
+
+# import หลาย profile พร้อมกัน
+php admin/import_framework_refs.php --only=kotchasan-docs,nowjs-source
+
+# dry run เพื่อดูว่าจะรัน job อะไรบ้างโดยยังไม่แตะฐานข้อมูล
+php admin/import_framework_refs.php --only=kotchasan --dry-run
+```
+
+### 5. รัน smoke test ของ MCP
+```bash
+php admin/smoke_test.php
+```
+
+---
+
+## Connect กับ VSCode
+
+เพิ่มใน `settings.json`:
+```json
+{
+  "mcp": {
+    "servers": {
+      "personal-kb": {
+        "type": "stdio",
+        "command": "php",
+        "args": ["/path/to/mcp/server.php"]
+      }
+    }
+  }
+}
+```
+
+## Connect กับ Claude Desktop / Antigravity
+
+เพิ่มใน `claude_desktop_config.json` หรือ MCP config:
+```json
+{
+  "mcpServers": {
+    "personal-kb": {
+      "command": "php",
+      "args": ["/path/to/mcp/server.php"]
+    }
+  }
+}
+```
+
+---
+
+## แนวคิดการจัดความรู้
+
+knowledge ในระบบนี้มีเป้าหมายหลัก 3 แบบ:
+
+- `framework` — ใช้กับ `Kotchasan` หรือ `Now.js`
+- `project` — ความรู้เฉพาะโปรเจกต์ที่ต่อยอดจาก framework standard
+- `operations` — build, deploy, debug, runbook
+
+metadata สำคัญ:
+
+- `scope_type`
+- `scope_name`
+- `area`
+- `kind`
+- `confidence`
+- `status`
+- `source_type`
+- `project_name`
+
+ค่า framework ที่อนุญาตมีเพียง:
+
+- `Kotchasan`
+- `Now.js`
+
+เพื่อบังคับให้ KB ใช้กับ stack เดียวกันทุกโปรเจกต์
+
+## Tools ทั้งหมด
+
+### 📦 Code Snippets
+| Tool | Description |
+|------|-------------|
+| `snippet_save` | บันทึก code snippet |
+| `snippet_search` | ค้นหา snippet |
+| `snippet_list` | แสดงทั้งหมด |
+| `snippet_delete` | ลบ snippet |
+| `snippet_get` | ดู snippet เต็ม ๆ ตาม ID |
+| `snippet_update` | แก้ไข snippet |
+
+### 🧠 Knowledge Base
+| Tool | Description |
+|------|-------------|
+| `knowledge_add` | เพิ่มความรู้/เอกสารพร้อม metadata |
+| `knowledge_update` | อัปเดต knowledge entry เดิม |
+| `knowledge_deprecate` | เปลี่ยน status เป็น deprecated โดยไม่ลบทิ้ง |
+| `knowledge_search` | ค้นหาด้วย full-text + LIKE fallback พร้อม filter ตาม scope/area/project |
+| `knowledge_report` | ดู metrics/coverage ของ KB เช่น curated vs reference, scope และ area |
+| `knowledge_list` | แสดงรายการพร้อม filter |
+| `knowledge_delete` | ลบ entry ตาม ID |
+| `knowledge_get` | ดู entry เต็ม ๆ ตาม ID |
+| `knowledge_link` | สร้าง relation ระหว่าง knowledge nodes |
+| `knowledge_related` | ดู outgoing links และ backlinks ของ node |
+| `knowledge_generate_article` | สร้างบทความจาก topic/tag แล้วบันทึกเป็น knowledge kind=article |
+| `knowledge_delete_source` | ลบทุก chunk จาก source เดียวกัน |
+
+## Article Studio
+
+ระบบ generate บทความได้เองโดยไม่ต้องใช้ AI เพิ่ม โดยใช้ `knowledge_generate_article`
+ดึง seed nodes + graph links มาประกอบเป็น Markdown article แล้วบันทึกกลับเข้า `knowledge`
+ในสถานะ `kind=article`
+
+การใช้งานผ่าน UI:
+
+1. ไปที่ `admin/knowledge.php`
+2. ใช้ส่วน `Article Studio` เพื่อ generate บทความจาก `topic` หรือ `tag`
+3. เปิด article modal เพื่อดู source nodes, backlinks, และ copy Markdown ออกไปใช้ต่อ
+4. ถ้าต้องการ rewrite/polish ให้เลือก AI profile แล้วสั่ง rewrite ได้จาก modal เดียวกัน
+
+AI rewrite เป็น optional:
+
+- ถ้าไม่ตั้งค่า provider เลย ระบบยังสร้างบทความ deterministic ได้ตามปกติ
+- ถ้าเลือก `manual` ระบบจะสร้าง prompt packet สำหรับ copy ไปใช้กับ AI เว็บฟรีหรือ client ภายนอก
+- ถ้าเลือก provider ที่ตั้งค่าไว้แล้ว เช่น Ollama, Groq, OpenRouter, Gemini หรือ Claude ระบบจะ rewrite ผ่าน UI ได้ตรง ๆ
+
+### 📁 Project Memory
+| Tool | Description |
+|------|-------------|
+| `project_remember` | บันทึก context |
+| `project_recall` | ดึง context ทั้งโปรเจกต์ |
+| `project_list` | แสดงโปรเจกต์ทั้งหมด |
+| `project_forget` | ลบ key หรือโปรเจกต์ |
+| `project_context` | ดึง context แบบ summary-first จาก memory, knowledge, digests และ recent activity |
+| `project_bootstrap` | สรุป context ตั้งต้นจาก global memory + project memory + knowledge + recent activity |
+| `project_activity` | ดู recent MCP activity ที่เกี่ยวข้องกับโปรเจกต์ |
+
+### 🌐 Global Memory
+| Tool | Description |
+|------|-------------|
+| `global_remember` | บันทึกมาตรฐาน/ข้อกำหนดระดับ global |
+| `global_recall` | ดึง global memory ตาม key หรือ category |
+| `global_search` | ค้นหา global memory |
+| `global_list` | แสดง global memory ทั้งหมด |
+| `global_forget` | ลบ global memory ตาม key หรือ category |
+
+### 📘 Session Digests
+| Tool | Description |
+|------|-------------|
+| `session_digest_generate` | สร้างหรือรีเฟรช session digest จาก MCP logs |
+| `session_digest_get` | ดู digest ของ session เดี่ยว |
+| `session_digest_list` | ดูรายการ session digests ล่าสุด |
+
+### 🧩 Code Generation
+| Tool | Description |
+|------|-------------|
+| `code_template_save` | บันทึก template ลง knowledge |
+| `code_template_resolve` | resolve template จาก knowledge/pattern/snippet พร้อม merge project/global context |
+| `code_plan` | วางแผนงานเขียนโค้ดโดยดึง knowledge/project context มาประกอบ |
+| `code_validate` | ตรวจ syntax, security และ best-practice เบื้องต้น พร้อม framework-aware findings สำหรับ Kotchasan/Now.js |
+| `code_mode` | orchestration mode สำหรับ build/debug/refactor/explain ใน packet เดียว และสร้าง diff packet ได้ทั้งจาก `proposed_code` หรือ auto-candidate ที่ infer จาก goal/template/file context |
+
+### 🧪 Runtime Feedback
+| Tool | Description |
+|------|-------------|
+| `run_code` | รันโค้ด PHP local ภายใต้ allowed_paths และ timeout |
+| `error_learn` | บันทึก runtime error เป็น gotcha/runtime-verified knowledge |
+
+### 🛡️ Security
+| Tool | Description |
+|------|-------------|
+| `security_scan` | สแกน SQL injection, XSS, CSRF, unsafe eval, shell exec, deserialization risk และเสริม framework-specific guidance จาก Kotchasan/Now.js knowledge/reference โดย prefer topic tags ที่ import มาจาก framework refs |
+
+### 🌉 Cross-project Intelligence
+| Tool | Description |
+|------|-------------|
+| `cross_project_insight` | สรุป pattern/insight ข้ามโปรเจกต์จาก memory, knowledge และ digests |
+
+### 📐 Pattern Engine
+| Tool | Description |
+|------|-------------|
+| `pattern_save` | บันทึก reusable pattern |
+| `pattern_search` | ค้นหา pattern |
+| `pattern_apply` | ดึง pattern/example output ไปใช้ |
+| `pattern_list` | ดู patterns ทั้งหมด |
+| `pattern_promote` | promote snippet/knowledge เป็น pattern |
+| `pattern_delete` | ลบ pattern |
+
+### 🏆 Context Ranking
+| Tool | Description |
+|------|-------------|
+| `context_rank` | จัดอันดับ knowledge + snippet ที่ควรใช้ก่อน |
+| `context_rank_explain` | อธิบาย score ของผลลัพธ์แต่ละรายการ |
+| `context_usage_bump` | เพิ่ม usage_count หลังนำไปใช้จริง |
+| `context_top` | ดึง top-ranked context ของโปรเจกต์ |
+
+### 📄 File-aware Context
+| Tool | Description |
+|------|-------------|
+| `file_context_get` | อ่านไฟล์พร้อมสรุป structure และ preview content |
+| `file_context_search` | ค้นหา text/pattern ใน directory ที่อนุญาต |
+| `file_context_summary` | สรุปโครงสร้าง directory สำหรับการเขียนต่อยอด |
+
+### 🔁 Evolution & Diff
+| Tool | Description |
+|------|-------------|
+| `auto_promote` | promote snippet/knowledge ที่ usage สูงเป็น pattern อัตโนมัติ |
+| `evolution_report` | รายงาน candidates ที่ควร promote หรือ cleanup |
+| `code_diff` | สร้าง unified diff ระหว่างโค้ดเดิมและโค้ดใหม่ |
+| `code_diff_apply` | apply diff กลับเข้า original code แบบไม่ rewrite ทั้งไฟล์ |
+
+### 🗄️ Database Access (Read-only)
+| Tool | Description |
+|------|-------------|
+| `db_list_profiles` | ดูรายชื่อ database profiles ที่อนุญาต |
+| `db_list_schemas` | ดูรายการ schema/database ที่ profile นั้นเข้าถึงได้ |
+| `db_list_tables` | ดู tables ใน schema ของ profile โดยระบุ schema/database ทุกครั้ง |
+| `db_describe_table` | ดู columns ของ table โดยระบุ schema/database ทุกครั้ง |
+| `db_query` | รัน `SELECT` / `SHOW` / `DESCRIBE` แบบ read-only พร้อม limit และระบุ schema/database ทุกครั้ง |
+| `db_explain` | ดู execution plan ของ `SELECT` พร้อมระบุ schema/database ทุกครั้ง |
+
+### 📥 Document Ingestion
+| Tool | Description |
+|------|-------------|
+| `import_file` | import ไฟล์เดียวพร้อม metadata เช่น framework/project/area |
+| `import_directory` | import ทั้งโฟลเดอร์พร้อม chunking และ metadata |
+
+---
+
+## ตัวอย่างการใช้งาน
+
+```
+# บันทึก snippet
+"บันทึก snippet สำหรับ PDO connection ใน PHP"
+
+# import docs ของ Kotchasan
+"import directory ./docs/Kotchasan.docs แบบ *.md scope_type=framework scope_name=Kotchasan area=docs kind=reference confidence=doc-based"
+
+# ดู tables ใน application DB
+"db_list_tables profile=app"
+
+# ดู database ทั้งหมดที่ profile all-db เข้าถึงได้
+"db_list_schemas profile=all-db"
+
+# อ่านข้อมูลแบบจำกัดจำนวนแถว
+"db_query profile=app schema=app_db query=SELECT id,name,email FROM users ORDER BY id DESC limit=50"
+
+# อ่านจาก schema อื่นโดยใช้ profile เดียว
+"db_query profile=all-db schema=sales_db query=SELECT id,total FROM orders ORDER BY id DESC limit=50"
+
+# ดู execution plan ก่อน optimize query
+"db_explain profile=app schema=app_db query=SELECT * FROM orders WHERE customer_id = 10"
+
+# import source ของ Now.js
+"import directory ./docs/Now แบบ *.js scope_type=framework scope_name=Now.js area=component kind=reference confidence=source-validated"
+
+# จำ context โปรเจกต์
+"จำว่าโปรเจกต์ gcms ใช้ Kotchasan framework เวอร์ชัน 3.x"
+
+# จำมาตรฐานข้ามทุกโปรเจกต์
+"global_remember key=php_style category=standard value=ใช้ strict_types ทุกไฟล์ PHP ใหม่และห้ามใช้ query แบบ string concat"
+
+# เริ่ม session ใหม่ด้วย context เดิม
+"project_context project=gcms framework=Kotchasan"
+
+# สร้าง digest ของ session ล่าสุดเพื่อเก็บ continuity ข้ามวัน
+"session_digest_generate session_id=<session-id> persist_project_memory=true"
+
+# รันโค้ด PHP local เพื่อดู execution feedback
+"run_code file=./app/test.php language=php"
+
+# เก็บ runtime error เป็น gotcha
+"error_learn error=Undefined index user_id project_name=gcms framework=Kotchasan"
+
+# สแกน security ของโค้ดก่อน commit
+"security_scan language=php code=<?php echo $_GET['q']; ?>"
+
+# สแกนด้วย framework-aware rules ของ Kotchasan
+"security_scan language=php framework=Kotchasan code=<?php class UserController { public function save() { echo $_POST['name']; } }"
+
+# ดึง framework reference มาเสริมผลสแกน security
+"security_scan language=js framework=Now.js code=container.innerHTML = html; fetch('/api/users');"
+
+# หา pattern ข้ามโปรเจกต์
+"cross_project_insight query=auth framework=Kotchasan exclude_project=gcms"
+
+# ให้ MCP orchestrate flow แบบ build/debug/refactor/explain
+"code_mode mode=build goal=create user auth module project_name=gcms framework=Kotchasan template=php_controller_crud entity=User"
+
+# ให้ code_mode สรุป file context และคืน diff packet จาก proposed_code
+"code_mode mode=refactor file=/mnt/Server/htdocs/app/UserController.php framework=Kotchasan proposed_code=<?php ...โค้ดใหม่... ?>"
+
+# ถ้าไม่ส่ง proposed_code ระบบจะพยายาม infer template/entity จาก goal และ file context เพื่อสร้าง auto-candidate ให้เอง
+"code_mode mode=refactor file=/mnt/Server/htdocs/app/UserController.php framework=Kotchasan goal=controller crud"
+
+# ดูว่าโปรเจกต์นี้เคยทำอะไรผ่าน MCP บ้าง
+"project_activity project=gcms"
+
+# เพิ่ม canonical guidance
+"เพิ่ม knowledge เรื่อง Kotchasan routing pattern scope_type=framework scope_name=Kotchasan area=routing kind=canonical confidence=source-validated"
+
+# ค้นหาแบบ scoped
+"ช่วยหาวิธีใช้ Kotchasan Model scope_type=framework scope_name=Kotchasan area=model"
+
+# ดู coverage ของ framework knowledge
+"ขอ knowledge report ของ Now.js"
+```
+
+## Local-first workflow ที่แนะนำ
+
+1. import docs/source ของ `Kotchasan` และ `Now.js` เป็น `framework`
+2. สรุปเป็น canonical knowledge สำหรับหัวข้อสำคัญ เช่น routing, MVC, CSS, build
+3. ใช้ `global_memory` เก็บกฎและมาตรฐานที่ทุก repo ต้องใช้ร่วมกัน
+4. ใช้ `project_memory` เก็บ quick facts ของแต่ละ repo
+5. เริ่ม session ใหม่ด้วย `project_context` เพื่อดึง context แบบ summary-first กลับมาก่อนลงมือ
+6. ปล่อยให้ server สร้าง `session_digests` อัตโนมัติเมื่อ session จบ หรือเรียก `session_digest_generate` เพื่อ backfill/on-demand
+7. เก็บความรู้เฉพาะ repo เป็น `scope_type=project`
+8. เวลาค้นหา ให้เริ่มจาก scope ของ framework หรือ project ที่เกี่ยวข้องก่อนเสมอ
+9. ถ้า knowledge ล้าสมัยหรือมี canonical ใหม่กว่า ให้ใช้ `knowledge_deprecate` แทนการลบตรง ๆ
+
+## Continuity policy
+
+- ภายใน MCP ตัวนี้ continuity ใช้ `session_digests`, `project_memory`, `global_memory` และ `mcp_request_log`
+- ใช้ `project_context` เป็นค่าเริ่มต้น เพราะจะดึง summary, memory, digests และ activity ก่อน
+- raw transcript archive ควรจัดการผ่าน editor hook หรือ workflow ภายนอก MCP server นี้
+- อย่า inject raw transcript ทั้งก้อนเข้า prompt โดยอัตโนมัติ; เก็บ MCP ไว้สำหรับ structured memory และ digests เป็นหลัก
+
+ระบบจะจัดลำดับผลแบบ **curated-first** โดยให้ความสำคัญกับ:
+
+1. `canonical`
+2. `pattern`
+3. `runbook`
+4. `gotcha`
+5. `reference`
+
+## Database tools: ขอบเขตความปลอดภัย
+
+- database tools ใช้ได้เฉพาะ profile ที่ระบุไว้ใน `config.php`
+- รองรับ profile แบบ `allow_all_databases => true` เพื่อค้นหา database ที่ user นั้นเข้าถึงได้ทั้งหมด
+- server จะ block ฐาน `mcp_kb` ของตัวเองอัตโนมัติ เว้นแต่แก้ logic เอง
+- อนุญาตเฉพาะ `SELECT`, `SHOW`, `DESCRIBE`, `DESC` และ `EXPLAIN`
+- ถ้า query ไม่มี `LIMIT` server จะเติม limit ให้เองสำหรับ `SELECT` และ `SHOW`
+- ไม่รองรับ multi-statement และจะปฏิเสธคำสั่ง write เช่น `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`
+- ควรใช้ read-only DB account แยกจาก account ของ application ปกติ
+- ถ้า profile ไม่มี default `dbname` และเปิด `allow_all_databases` จะต้องระบุ `schema` ตอน query/explain โดยสามารถส่ง alias เป็น `database` หรือ `databaseOrSchemaName` ได้
+
+และจะให้ความสำคัญกับ confidence ที่ยืนยันมากกว่า เช่น `runtime-verified` และ `source-validated` ก่อน raw reference chunks.
+
+## Seed ที่มีให้ในชุดเริ่มต้น
+
+ไฟล์ `db/init.sql` จะ bootstrap ทั้ง schema และ seed ชุดเริ่มต้นสำหรับ:
+
+- `Kotchasan` routing, MVC, query, model, view, request/validation, auth/session
+- `Now.js` component, routing, state/storage, API/security, CSS, build
+- operations knowledge สำหรับ governance และ debugging workflow
+
+canonical, pattern, runbook และ gotcha knowledge ใช้ `dedup_key` เพื่อให้ seed ซ้ำได้แบบ update เดิมแทนการเพิ่มรายการซ้ำ
+
+ไฟล์ `admin/import_framework_refs.php` จะ import reference knowledge สำหรับ:
+
+- เอกสาร `Kotchasan`
+- source core ของ `Kotchasan` แบบ selective เช่น routing, controller, model, view, query, validation, auth/session
+- source `Now.js`
+- docs `Now.js`
+
+runner นี้จะ **refresh ต่อ source path** ก่อน import ทุกครั้ง เพื่อให้รันซ้ำได้แบบ idempotent:
+
+- ถ้าเป็นไฟล์เดี่ยว จะลบ knowledge เดิมที่ `source` ตรงกับ path นั้นก่อน
+- ถ้าเป็นโฟลเดอร์ จะสแกนไฟล์ตาม `pattern` และ `recursive` ของ job แล้วลบ knowledge เดิมของ source เหล่านั้นก่อน import ใหม่
+
+รองรับ CLI flags สำหรับคุมงาน import:
+
+- `--list-profiles` แสดง profile ที่เลือกได้
+- `--only=...` เลือกเฉพาะบางกลุ่มงาน เช่น `kotchasan-core`, `kotchasan-docs`, `nowjs-source`, `nowjs-docs`
+- `--dry-run` แสดงจำนวน source ที่ match และ handler ที่จะใช้ โดยยังไม่ลบ/นำเข้าข้อมูลจริง
+
+และมี `admin/smoke_test.php` สำหรับเช็กสุขภาพ MCP แบบเร็ว โดยจะทดสอบ `initialize`, `tools/list` และ `knowledge_report`
+
+ถ้าต้องการปรับ path หรือ job เพิ่ม เติม ให้ใช้ `admin/import_framework_refs.sample.json` เป็นตัวอย่างอ้างอิง
+
+## Canonical dedup / upsert
+
+- curated knowledge (`canonical`, `pattern`, `runbook`, `gotcha`) ใช้ `dedup_key`
+- raw reference imports จาก docs/source ไม่ใช้ `dedup_key` นี้ จึงยังเก็บเป็น reference chunks ได้ตามปกติ
+
+## Metrics / coverage report
+
+ใช้ `knowledge_report` เพื่อดูภาพรวมของ KB เช่น:
+
+- จำนวน curated vs reference
+- จำนวนข้อมูลใน `framework`, `project`, `operations`
+- coverage ราย `scope_name`
+- area ไหนมีข้อมูลมากหรือน้อย
+- confidence distribution
+
+เหมาะสำหรับเช็กว่า:
+
+- `Kotchasan` กับ `Now.js` มี curated knowledge เพียงพอหรือยัง
+- area ไหนยังควรเติม canonical knowledge เพิ่ม
+- KB โตไปทาง reference มากเกินไปหรือไม่
+
+## หมวด area ที่แนะนำ
+
+- `architecture`
+- `routing`
+- `controller`
+- `model`
+- `view`
+- `query`
+- `validation`
+- `component`
+- `css`
+- `build`
+- `deploy`
+- `debugging`
+- `docs`
