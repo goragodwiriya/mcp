@@ -205,6 +205,16 @@ class Child extends Base
 }
 PHP);
 
+file_put_contents($php.'/src/Widget.php', <<<'PHP'
+<?php
+namespace App;
+
+class Widget
+{
+    public function renderThing() {}
+}
+PHP);
+
 file_put_contents($php.'/docs/guide.md', <<<'MD'
 # Guide
 
@@ -213,6 +223,7 @@ file_put_contents($php.'/docs/guide.md', <<<'MD'
 - `Base::onlyOnChild()` อยู่ที่คลาสลูก ไม่ใช่คลาสนี้
 - `Base::neverExisted()` ไม่มีที่ไหนเลย
 - `Base::hidden()` เป็น protected ไม่ใช่ API สาธารณะ
+- `Base::renderThing()` ชื่อตรงกับ Widget อาจเรียกชื่อคลาสผิด ยังไม่ควรลบ
 MD);
 
 $php_report = $tools->handle('php_contract_check', [
@@ -226,7 +237,9 @@ check('PHP: แยกเมธอดที่อยู่ที่คลาส�
     str_contains($php_report, 'Base::onlyOnChild()  →  Child::onlyOnChild()'));
 check('PHP: protected ไม่ถือเป็น API สาธารณะ', str_contains($php_report, 'Base::hidden()'));
 check('PHP: ไม่จับคำว่า class ในคอมเมนต์เป็นคลาส',
-    str_contains($php_report, 'ซอร์ส 2 คลาส'));
+    str_contains($php_report, 'ซอร์ส 3 คลาส'));
+check('PHP: เมธอดชื่อซ้ำที่คลาสอื่น ต้องไม่ถูกจัดว่าไม่มีจริง',
+    str_contains($php_report, 'Base::renderThing()') && str_contains($php_report, 'มีที่: Widget'));
 
 // ─── cleanup ────────────────────────────────────────────────────────────────
 

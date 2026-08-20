@@ -272,6 +272,7 @@ class ApiContractTools
         $unknownClass = [];
         $unverifiable = [];
         $onSubclass = [];
+        $elsewhere = [];
 
         foreach ($docs as $doc) {
             $text = (string) file_get_contents($doc);
@@ -300,6 +301,14 @@ class ApiContractTools
                     $onSubclass[$key] = ($onSubclass[$key] ?? 0) + 1;
                     continue;
                 }
+                $others = $this->findOnAnyClass($cls, $method, $classes);
+                if (!empty($others)) {
+                    // ชื่อเมธอดตรงกับคลาสอื่น — อาจเรียกชื่อคลาสผิด หรือบังเอิญชื่อซ้ำ
+                    // ต้องดูความหมายด้วยตา จึงแยกกองไว้ ไม่รวมกับของที่ไม่มีจริง
+                    $key = "$cls::$method|".implode(' · ', array_slice($others, 0, 3));
+                    $elsewhere[$key] = ($elsewhere[$key] ?? 0) + 1;
+                    continue;
+                }
                 $missing["$cls::$method"] = ($missing["$cls::$method"] ?? 0) + 1;
             }
         }
@@ -308,12 +317,14 @@ class ApiContractTools
         arsort($unknownClass);
         arsort($unverifiable);
         arsort($onSubclass);
+        arsort($elsewhere);
 
         $out = "📐 PHP contract — เอกสาร ".count($docs)." ไฟล์ · ซอร์ส ".count($classes)." คลาส\n";
         $out .= "ไล่ inheritance และ trait แล้ว\n\n";
         $out .= "✅ อ้างถึงที่ตรงกับซอร์ส ".$ok." จุด\n";
         $out .= "❌ คลาสมีจริงแต่ไม่มีเมธอดนั้น ".count($missing)." แบบ / ".array_sum($missing)." จุด\n";
         $out .= "🔀 เมธอดอยู่ที่คลาสลูก เอกสารเรียกชื่อคลาสแม่ ".count($onSubclass)." แบบ / ".array_sum($onSubclass)." จุด\n";
+        $out .= "🧭 ชื่อเมธอดตรงกับคลาสอื่น อาจเรียกชื่อคลาสผิด ".count($elsewhere)." แบบ / ".array_sum($elsewhere)." จุด\n";
         $out .= "❔ ยืนยันไม่ได้ (บรรพบุรุษหาไม่เจอ หรือคลาสมี __call) ".count($unverifiable)." แบบ\n";
         $out .= "➖ อ้างคลาสที่ไม่มีในซอร์สนี้ ".count($unknownClass)." แบบ (อาจเป็นคลาสระดับแอป)\n";
 
@@ -335,6 +346,14 @@ class ApiContractTools
             }
         }
 
+        if (!empty($elsewhere)) {
+            $out .= "\n  ▸ มีเมธอดชื่อนี้ที่คลาสอื่น — ตรวจความหมายก่อน อย่าเพิ่งลบ\n";
+            foreach (array_slice($elsewhere, 0, $limit, true) as $key => $n) {
+                [$ref, $where] = explode('|', $key);
+                $out .= "    $ref()  ×$n\n        มีที่: $where\n";
+            }
+        }
+
         if (!empty($unverifiable)) {
             $out .= "\n  ▸ ยืนยันไม่ได้ ต้องดูด้วยตา\n";
             foreach (array_slice($unverifiable, 0, 15, true) as $ref => $n) {
@@ -343,6 +362,28 @@ class ApiContractTools
         }
 
         return $out;
+    }
+
+    /**
+     * หาคลาสใดก็ได้ที่มีเมธอดชื่อนี้ ไม่จำกัดว่าต้องเป็นคลาสลูก
+     *
+     * @param string $exclude
+     * @param string $method
+     * @param array $classes
+     *
+     * @return array<int, string>
+     */
+    private function findOnAnyClass(string $exclude, string $method, array $classes): array
+    {
+        $found = [];
+        foreach ($classes as $name => $info) {
+            if ($name !== $exclude && in_array($method, $info['methods'], true)) {
+                $found[] = $name;
+            }
+        }
+        sort($found);
+
+        return $found;
     }
 
     /**
