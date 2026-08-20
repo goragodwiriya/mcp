@@ -1,0 +1,167 @@
+<?php
+/**
+ * Integration test — API contract checker
+ *
+ * ใช้ fixture repo ชั่วคราวแทนรีโปจริง เพื่อให้ผลคงที่ไม่ว่าเอกสารจริงจะเปลี่ยนไปแค่ไหน
+ * เคสที่คุมไว้:
+ *   1. เมธอดที่เอกสารประกาศแต่ซอร์สไม่มี ต้องถูกจับ
+ *   2. เมธอดที่มีจริง ต้องไม่ถูกกล่าวหา
+ *   3. คลาสที่ไม่มีไฟล์เอกสาร ต้องถูกรายงาน
+ *   4. เอกสารที่มีเฉพาะบางภาษา ต้องถูกรายงาน
+ *   5. prefix ของ kb_source_prefix ต้องไม่ข้ามขอบโฟลเดอร์ (nowjs ห้ามแมตช์ nowjs-parts)
+ *   6. sync ที่ไม่ส่ง confirm ต้องไม่เขียนข้อมูล
+ */
+declare (strict_types = 1);
+
+$config = require __DIR__.'/../config.php';
+$testDb = $config['db']['dbname'].'_api_contract_test';
+
+$rootDsn = sprintf('mysql:host=%s;port=%d', $config['db']['host'], $config['db']['port']);
+$pdoRoot = new PDO($rootDsn, $config['db']['user'], $config['db']['pass'], [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
+]);
+$pdoRoot->exec("DROP DATABASE IF EXISTS `{$testDb}`");
+$pdoRoot->exec("CREATE DATABASE `{$testDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+$testDsn = sprintf(
+    'mysql:host=%s;port=%d;dbname=%s;charset=%s',
+    $config['db']['host'],
+    $config['db']['port'],
+    $testDb,
+    $config['db']['charset']
+);
+$pdo = new PDO($testDsn, $config['db']['user'], $config['db']['pass'], [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+]);
+
+$rawSchema = file_get_contents(__DIR__.'/../db/schema.sql');
+$filteredSchema = preg_replace('/CREATE DATABASE.*?;|USE\s+[^;]+;/i', '', (string) $rawSchema);
+foreach (array_filter(array_map('trim', explode(';', (string) $filteredSchema))) as $statement) {
+    $pdo->exec($statement);
+}
+
+// ─── fixture repo ────────────────────────────────────────────────────────────
+
+$base = sys_get_temp_dir().'/api_contract_fixture_'.getmypid();
+$repo = $base.'/demo';
+$sibling = $base.'/demo-parts';   // ชื่อขึ้นต้นเหมือน repo — ใช้ทดสอบขอบ prefix
+
+foreach ([
+    $repo.'/Now/js',
+    $repo.'/docs/th',
+    $repo.'/docs/en',
+    $sibling.'/docs/th'
+] as $dir) {
+    mkdir($dir, 0777, true);
+}
+
+file_put_contents($repo.'/Now/js/WidgetManager.js', <<<'JS'
+const WidgetManager = {
+  startWidget(id) { return id; },
+  stopWidget(id) { return id; }
+};
+JS);
+
+file_put_contents($repo.'/Now/js/OrphanManager.js', <<<'JS'
+const OrphanManager = { ping() { return true; } };
+JS);
+
+// เอกสารไทย: ประกาศ start() ซึ่งไม่มีในซอร์ส และ startWidget() ซึ่งมีจริง
+file_put_contents($repo.'/docs/th/WidgetManager.md', <<<'MD'
+# WidgetManager
+
+## API อ้างอิง
+
+### WidgetManager.startWidget(id)
+มีอยู่จริงในซอร์ส
+
+### WidgetManager.start(id)
+เรียกใช้ด้วย `WidgetManager.start(1)` — ชื่อนี้ไม่มีในซอร์ส
+MD);
+
+file_put_contents($repo.'/docs/en/WidgetManager.md', <<<'MD'
+# WidgetManager
+
+### WidgetManager.startWidget(id)
+exists
+MD);
+
+// มีเฉพาะภาษาไทย — ต้องถูกรายงานว่าขาด en
+file_put_contents($repo.'/docs/th/OnlyThai.md', "# OnlyThai\n");
+
+// รีโปข้างเคียงที่ชื่อขึ้นต้นเหมือนกัน — ต้องไม่ถูกดึงเข้ามาเมื่อใช้ prefix ของ repo
+file_put_contents($sibling.'/docs/th/WidgetManager.md', "# WidgetManager\n`WidgetManager.start(1)`\n");
+
+// ─── seed KB ────────────────────────────────────────────────────────────────
+
+$ins = $pdo->prepare(
+    'INSERT INTO knowledge (title, content, source, scope_type, scope_name, area, kind, confidence, status, source_type, chunk_index, chunk_total)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+);
+$ins->execute(['WidgetManager.md', 'ใช้ WidgetManager.start(1) เพื่อเริ่ม', $repo.'/docs/th/WidgetManager.md',
+    'framework', 'Now.js', 'docs', 'reference', 'doc-based', 'active', 'doc', 0, 1]);
+$inRepoId = (int) $pdo->lastInsertId();
+
+$ins->execute(['WidgetManager.md', 'ใช้ WidgetManager.start(1) เพื่อเริ่ม', $sibling.'/docs/th/WidgetManager.md',
+    'framework', 'Now.js', 'docs', 'reference', 'doc-based', 'active', 'doc', 0, 1]);
+$siblingId = (int) $pdo->lastInsertId();
+
+// ─── run ────────────────────────────────────────────────────────────────────
+
+require_once __DIR__.'/../tools/api_contract.php';
+
+$toolConfig = $config;
+$toolConfig['file_context']['allowed_paths'] = [$base];
+$tools = new ApiContractTools($pdo, $toolConfig);
+
+$pass = 0;
+$fail = 0;
+
+function check(string $label, bool $ok): void
+{
+    global $pass, $fail;
+    if ($ok) {
+        echo "  PASS: $label\n";
+        $pass++;
+        return;
+    }
+    echo "  FAIL: $label\n";
+    $fail++;
+}
+
+$report = $tools->handle('api_contract_check', ['repo_path' => $repo]);
+
+check('จับเมธอดที่เอกสารอ้างแต่ซอร์สไม่มี', str_contains($report, 'start()'));
+check('ไม่กล่าวหาเมธอดที่มีอยู่จริง', !str_contains($report, 'startWidget()'));
+check('รายงานคลาสที่ไม่มีเอกสาร', str_contains($report, 'OrphanManager'));
+check('รายงานเอกสารที่ขาดบางภาษา', str_contains($report, 'OnlyThai'));
+
+$impact = $tools->handle('api_contract_kb_impact', ['repo_path' => $repo]);
+check('KB impact เจอ chunk ในรีโป', str_contains($impact, "[$inRepoId]"));
+check('KB impact ไม่ข้ามไปรีโปที่ชื่อขึ้นต้นเหมือนกัน', !str_contains($impact, "[$siblingId]"));
+
+$tools->handle('api_contract_sync', ['repo_path' => $repo]);
+$status = $pdo->query("SELECT status FROM knowledge WHERE id = $inRepoId")->fetchColumn();
+check('sync ที่ไม่ส่ง confirm ต้องไม่เขียน', $status === 'active');
+
+$tools->handle('api_contract_sync', ['repo_path' => $repo, 'confirm' => true]);
+$status = $pdo->query("SELECT status FROM knowledge WHERE id = $inRepoId")->fetchColumn();
+$siblingStatus = $pdo->query("SELECT status FROM knowledge WHERE id = $siblingId")->fetchColumn();
+check('sync พร้อม confirm เปลี่ยนเป็น deprecated', $status === 'deprecated');
+check('sync ไม่แตะ chunk ของรีโปข้างเคียง', $siblingStatus === 'active');
+
+// ─── cleanup ────────────────────────────────────────────────────────────────
+
+$rrmdir = static function (string $dir) use (&$rrmdir): void {
+    foreach (array_diff(scandir($dir) ?: [], ['.', '..']) as $item) {
+        $path = $dir.'/'.$item;
+        is_dir($path) ? $rrmdir($path) : unlink($path);
+    }
+    rmdir($dir);
+};
+$rrmdir($base);
+$pdoRoot->exec("DROP DATABASE IF EXISTS `{$testDb}`");
+
+echo "\nสรุป: PASS $pass / FAIL $fail\n";
+exit($fail > 0 ? 1 : 0);

@@ -22,6 +22,7 @@ require_once __DIR__.'/tools/file_context.php';
 require_once __DIR__.'/tools/evolution.php';
 require_once __DIR__.'/tools/handoff.php';
 require_once __DIR__.'/tools/project_rules.php';
+require_once __DIR__.'/tools/api_contract.php';
 
 /**
  * เรียก tool ที่ไม่มีอยู่ (หรือถูกปิดผ่าน config) — server ตอบเป็น protocol error
@@ -67,7 +68,8 @@ class Dispatcher
         'code_plan', 'code_validate', 'security_scan', 'cross_project_insight',
         'file_context_get', 'file_context_search', 'file_context_summary',
         'evolution_report', 'code_diff',
-        'handoff_get', 'handoff_status'
+        'handoff_get', 'handoff_status',
+        'api_contract_check', 'api_contract_kb_impact'
     ];
 
     /**
@@ -76,7 +78,8 @@ class Dispatcher
     private const DESTRUCTIVE_TOOLS = [
         'snippet_delete', 'knowledge_delete', 'knowledge_delete_source',
         'pattern_delete', 'global_forget', 'project_forget',
-        'handoff_clear', 'code_diff_apply', 'run_code', 'project_activate'
+        'handoff_clear', 'code_diff_apply', 'run_code', 'project_activate',
+        'api_contract_sync'
     ];
 
     /**
@@ -102,7 +105,8 @@ class Dispatcher
             'file_context' => new FileContextTools($pdo, $config),
             'evolution' => new EvolutionTools($pdo),
             'handoff' => new HandoffTools($pdo),
-            'project_rules' => new ProjectRulesTools($pdo, $config)
+            'project_rules' => new ProjectRulesTools($pdo, $config),
+            'api_contract' => new ApiContractTools($pdo, $config)
         ];
 
         $this->buildToolIndex();
