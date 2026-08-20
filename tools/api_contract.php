@@ -249,9 +249,11 @@ class ApiContractTools
         $sourceMethods = [];
         foreach (glob($sourceDir.'/*.'.$profile['source_ext']) ?: [] as $file) {
             $class = basename($file, '.'.$profile['source_ext']);
+            $body = (string) file_get_contents($file);
             $sourceMethods[$class] = [
                 'path' => $file,
-                'body' => (string) file_get_contents($file)
+                'body' => $body,
+                'methods' => $this->extractSourceMethods($body)
             ];
         }
 
@@ -354,6 +356,80 @@ class ApiContractTools
     }
 
     /**
+     * ดึงชื่อเมธอดสาธารณะจากซอร์ส — รองรับทั้ง object literal และ ES class
+     * ตัดตัวที่ขึ้นต้นด้วย _ ออก เพราะถือเป็นภายใน
+     *
+     * @param string $body
+     *
+     * @return array<int, string>
+     */
+    private function extractSourceMethods(string $body): array
+    {
+        if (!preg_match_all('/^[ \t]{2,4}(?:static[ \t]+)?(?:async[ \t]+)?([a-z][A-Za-z0-9_]*)[ \t]*\(/m', $body, $m)) {
+            return [];
+        }
+
+        // คำสงวนที่ตามด้วยวงเล็บและอยู่ระดับย่อหน้าเดียวกับเมธอด — ไม่ใช่ชื่อเมธอด
+        $keywords = ['for', 'if', 'while', 'switch', 'catch', 'do', 'else', 'return', 'with'];
+        $names = array_values(array_diff(array_unique($m[1]), $keywords));
+        sort($names);
+
+        return $names;
+    }
+
+    /**
+     * เดาว่าเมธอดผีน่าจะหมายถึงตัวไหนในซอร์ส
+     * คืน [ชื่อที่เดา, เหตุผล] หรือ [null, ''] เมื่อไม่มีอะไรใกล้พอ
+     *
+     * @param string $ghost
+     * @param array<int, string> $real
+     *
+     * @return array{0: ?string, 1: string}
+     */
+    private function suggestRename(string $ghost, array $real): array
+    {
+        $lower = strtolower($ghost);
+
+        // ชื่อจริงที่ขึ้นต้นด้วยชื่อในเอกสาร เช่น start → startLoading
+        // เลือกตัวที่ยาวเกินมาน้อยที่สุด มิฉะนั้น cancel จะไปได้ cancelAllOperations แทน cancelLoading
+        $prefixed = null;
+        foreach ($real as $name) {
+            if ($name === $ghost || !str_starts_with(strtolower($name), $lower)) {
+                continue;
+            }
+            if ($prefixed === null || strlen($name) < strlen($prefixed)) {
+                $prefixed = $name;
+            }
+        }
+        if ($prefixed !== null) {
+            return [$prefixed, 'ชื่อจริงขึ้นต้นด้วยชื่อในเอกสาร'];
+        }
+
+        // คำใกล้เคียงที่สุด โดยต้องขึ้นต้นด้วยตัวอักษรชุดเดียวกัน
+        // กันไม่ให้ setValues ไปเดาว่าเป็น getValues ซึ่งความหมายตรงข้าม
+        $stem = substr($lower, 0, 3);
+        $best = null;
+        $bestScore = PHP_INT_MAX;
+        $budget = max(2, (int) floor(strlen($ghost) / 3));
+        foreach ($real as $name) {
+            if (!str_starts_with(strtolower($name), $stem)) {
+                continue;
+            }
+            $d = levenshtein($lower, strtolower($name));
+            if ($d < $bestScore) {
+                $bestScore = $d;
+                $best = $name;
+            }
+        }
+
+        if ($best !== null && $bestScore <= $budget) {
+            return [$best, "ต่างกัน $bestScore ตัวอักษร"];
+        }
+
+        return [null, ''];
+    }
+
+    /**
      * ซอร์สกล่าวถึงเมธอดนี้หรือไม่ — จงใจหลวมเพื่อไม่ให้กล่าวหาเกินจริง
      * นับว่ามี ถ้าเจอ name ตามด้วย ( หรือ : หรือ = ที่ไม่ได้เป็นส่วนของ identifier อื่น
      *
@@ -444,18 +520,41 @@ class ApiContractTools
             return "✅ เอกสารไม่ได้อ้างเมธอดที่ซอร์สไม่มี\n\n";
         }
 
-        $out = "❌ เมธอดที่เอกสารอ้างแต่ซอร์สไม่มี — $total รายการ\n";
-        $shown = 0;
+        // แยกเป็นสองกอง: เปลี่ยนชื่อได้ กับไม่มีของเทียบ — คนละการตัดสินใจกันคนละแบบ
+        $renamable = [];
+        $missing = [];
         foreach ($scan['ghosts'] as $class => $methods) {
-            $out .= "\n  $class (".$scan['sourceMethods'][$class]['path'].")\n";
+            $real = $scan['sourceMethods'][$class]['methods'] ?? [];
             foreach ($methods as $method => $langs) {
-                if ($shown++ >= $limit) {
-                    $out .= "    … ตัดที่ $limit บรรทัด\n";
-                    break 2;
+                [$guess, $why] = $this->suggestRename((string) $method, $real);
+                $row = [$class, (string) $method, $langs, $guess, $why];
+                if ($guess !== null) {
+                    $renamable[] = $row;
+                } else {
+                    $missing[] = $row;
                 }
-                $out .= "    · $method()  [".implode(', ', $langs)."]\n";
             }
         }
+
+        $out = "❌ เมธอดที่เอกสารอ้างแต่ซอร์สไม่มี — $total รายการ\n";
+        $out .= "   เปลี่ยนชื่อน่าจะพอ ".count($renamable)." · ไม่มีของเทียบเลย ".count($missing)."\n";
+
+        if (!empty($renamable)) {
+            $out .= "\n  ▸ น่าจะแค่เปลี่ยนชื่อ — ตรวจ signature ก่อนแก้\n";
+            foreach (array_slice($renamable, 0, $limit) as [$class, $method, $langs, $guess, $why]) {
+                $out .= "    $class.$method()  →  $guess()\n";
+                $out .= "        [".implode(', ', $langs)."] $why\n";
+            }
+        }
+
+        if (!empty($missing)) {
+            $out .= "\n  ▸ ไม่มีอะไรใกล้เคียงในซอร์ส — เอกสารบรรยายของที่ไม่เคยมี\n";
+            $out .= "    ต้องเลือกว่าจะลบหัวข้อออก หรือถือเป็นฟีเจอร์ที่ยังไม่ได้ทำ\n";
+            foreach (array_slice($missing, 0, $limit) as [$class, $method, $langs]) {
+                $out .= "    $class.$method()  [".implode(', ', $langs)."]\n";
+            }
+        }
+
         return $out."\n";
     }
 

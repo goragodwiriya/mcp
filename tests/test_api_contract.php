@@ -59,7 +59,15 @@ foreach ([
 file_put_contents($repo.'/Now/js/WidgetManager.js', <<<'JS'
 const WidgetManager = {
   startWidget(id) { return id; },
-  stopWidget(id) { return id; }
+  stopWidget(id) { return id; },
+  cancelAllWidgets() { return true; },
+  cancelWidget(id) { return id; },
+  getValues(id) {
+    for (let i = 0; i < 3; i++) {
+      if (i) { return i; }
+    }
+    return id;
+  }
 };
 JS);
 
@@ -78,6 +86,15 @@ file_put_contents($repo.'/docs/th/WidgetManager.md', <<<'MD'
 
 ### WidgetManager.start(id)
 เรียกใช้ด้วย `WidgetManager.start(1)` — ชื่อนี้ไม่มีในซอร์ส
+
+### WidgetManager.cancel(id)
+ชื่อจริงมีสองตัวที่ขึ้นต้นเหมือนกัน ต้องเลือกตัวที่สั้นกว่า
+
+### WidgetManager.setValues(data)
+มี getValues ในซอร์สแต่ความหมายตรงข้าม ห้ามเดาว่าเป็นตัวเดียวกัน
+
+### WidgetManager.forward(id)
+ไม่มีอะไรใกล้เคียง และห้ามไปจับคำสงวน for
 MD);
 
 file_put_contents($repo.'/docs/en/WidgetManager.md', <<<'MD'
@@ -133,9 +150,16 @@ function check(string $label, bool $ok): void
 $report = $tools->handle('api_contract_check', ['repo_path' => $repo]);
 
 check('จับเมธอดที่เอกสารอ้างแต่ซอร์สไม่มี', str_contains($report, 'start()'));
-check('ไม่กล่าวหาเมธอดที่มีอยู่จริง', !str_contains($report, 'startWidget()'));
+// ghost ถูกพิมพ์เป็น "Class.method()" ส่วนคำแนะนำเป็น "method()" เปล่า ๆ หลังลูกศร
+// จึงต้องเช็คแบบมี prefix มิฉะนั้นจะไปชนคำแนะนำของตัวเอง
+check('ไม่กล่าวหาเมธอดที่มีอยู่จริง', !str_contains($report, 'WidgetManager.startWidget()'));
 check('รายงานคลาสที่ไม่มีเอกสาร', str_contains($report, 'OrphanManager'));
 check('รายงานเอกสารที่ขาดบางภาษา', str_contains($report, 'OnlyThai'));
+
+check('เดาชื่อที่ขึ้นต้นเหมือนกันโดยเลือกตัวสั้นสุด', str_contains($report, 'cancel()  →  cancelWidget()'));
+check('ไม่เดาข้ามคำกริยา — setValues ต้องไม่กลายเป็น getValues', !str_contains($report, 'setValues()  →  getValues()'));
+check('ไม่จับคำสงวนเป็นชื่อเมธอด', !str_contains($report, '→  for()'));
+check('แยกกองเปลี่ยนชื่อได้ ออกจากกองไม่มีของเทียบ', str_contains($report, 'ไม่มีอะไรใกล้เคียงในซอร์ส'));
 
 $impact = $tools->handle('api_contract_kb_impact', ['repo_path' => $repo]);
 check('KB impact เจอ chunk ในรีโป', str_contains($impact, "[$inRepoId]"));
