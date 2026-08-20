@@ -175,6 +175,59 @@ $siblingStatus = $pdo->query("SELECT status FROM knowledge WHERE id = $siblingId
 check('sync พร้อม confirm เปลี่ยนเป็น deprecated', $status === 'deprecated');
 check('sync ไม่แตะ chunk ของรีโปข้างเคียง', $siblingStatus === 'active');
 
+// ─── php_contract_check ─────────────────────────────────────────────────────
+
+$php = $base.'/php';
+mkdir($php.'/src', 0777, true);
+mkdir($php.'/docs', 0777, true);
+
+file_put_contents($php.'/src/Base.php', <<<'PHP'
+<?php
+namespace App;
+
+/**
+ * ตัวหลอก — คำว่า class ในคอมเมนต์ต้องไม่ถูกจับเป็นประกาศคลาส
+ */
+class Base
+{
+    public function shared() {}
+    protected function hidden() {}
+}
+PHP);
+
+file_put_contents($php.'/src/Child.php', <<<'PHP'
+<?php
+namespace App;
+
+class Child extends Base
+{
+    public static function onlyOnChild() {}
+}
+PHP);
+
+file_put_contents($php.'/docs/guide.md', <<<'MD'
+# Guide
+
+- `Base::shared()` มีจริงบนคลาสเอง
+- `Child::shared()` สืบทอดมาจาก Base
+- `Base::onlyOnChild()` อยู่ที่คลาสลูก ไม่ใช่คลาสนี้
+- `Base::neverExisted()` ไม่มีที่ไหนเลย
+- `Base::hidden()` เป็น protected ไม่ใช่ API สาธารณะ
+MD);
+
+$php_report = $tools->handle('php_contract_check', [
+    'source_dir' => $php.'/src',
+    'docs_dir' => $php.'/docs'
+]);
+
+check('PHP: นับเมธอดที่สืบทอดมาว่ามีจริง', !str_contains($php_report, 'Child::shared()'));
+check('PHP: จับเมธอดที่ไม่มีที่ไหนเลย', str_contains($php_report, 'Base::neverExisted()'));
+check('PHP: แยกเมธอดที่อยู่ที่คลาสลูกออกมาต่างหาก',
+    str_contains($php_report, 'Base::onlyOnChild()  →  Child::onlyOnChild()'));
+check('PHP: protected ไม่ถือเป็น API สาธารณะ', str_contains($php_report, 'Base::hidden()'));
+check('PHP: ไม่จับคำว่า class ในคอมเมนต์เป็นคลาส',
+    str_contains($php_report, 'ซอร์ส 2 คลาส'));
+
 // ─── cleanup ────────────────────────────────────────────────────────────────
 
 $rrmdir = static function (string $dir) use (&$rrmdir): void {

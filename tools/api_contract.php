@@ -75,6 +75,19 @@ class ApiContractTools
                 ]
             ],
             [
+                'name' => 'php_contract_check',
+                'description' => 'ตรวจเอกสาร PHP (เช่น Kotchasan) — หา Class::method() ในเอกสารที่ไม่มีอยู่จริงในซอร์ส โดยไล่ inheritance และ trait ให้แล้ว (อ่านอย่างเดียว)',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'source_dir' => ['type' => 'string', 'description' => 'absolute path ของโฟลเดอร์ซอร์ส PHP คั่นด้วย comma ได้ เช่น .../Kotchasan,.../Gcms'],
+                        'docs_dir' => ['type' => 'string', 'description' => 'absolute path ของโฟลเดอร์เอกสาร'],
+                        'limit' => ['type' => 'integer', 'description' => 'จำนวนรายการสูงสุดที่แสดง (default 60)']
+                    ],
+                    'required' => ['source_dir', 'docs_dir']
+                ]
+            ],
+            [
                 'name' => 'api_contract_sync',
                 'description' => 'เปลี่ยน knowledge chunk ที่อ้างเมธอดซึ่งซอร์สไม่มี ให้เป็น deprecated — ย้อนกลับได้ด้วย knowledge_update ต้องส่ง confirm=true',
                 'inputSchema' => [
@@ -95,6 +108,7 @@ class ApiContractTools
             'api_contract_check' => $this->check($args),
             'api_contract_kb_impact' => $this->kbImpact($args, false),
             'api_contract_sync' => $this->kbImpact($args, true),
+            'php_contract_check' => $this->phpCheck($args),
             default => throw new InvalidArgumentException("Unknown api_contract tool: $name"),
         };
     }
@@ -213,6 +227,286 @@ class ApiContractTools
         $out .= "\n🗃️ เปลี่ยนเป็น deprecated แล้ว $changed รายการ";
         $out .= "\n↩️ ย้อนกลับได้ด้วย knowledge_update โดยตั้ง status=active";
         return $out;
+    }
+
+    /**
+     * ตรวจเอกสาร PHP ที่อ้างถึงเมธอดแบบ Class::method()
+     * ต่างจาก api_contract_check ตรงที่เอกสาร PHP จัดตามหัวข้อ ไม่ใช่ไฟล์ต่อคลาส
+     * จึงต้องเทียบจากการอ้างถึงในเนื้อหาแทนหัวข้อ
+     *
+     * @param array $args
+     */
+    private function phpCheck(array $args): string
+    {
+        $sourceDirs = array_filter(array_map('trim', explode(',', (string) $args['source_dir'])));
+        foreach (array_merge($sourceDirs, [$args['docs_dir']]) as $path) {
+            $guard = $this->guardPath($path);
+            if ($guard !== null) {
+                return $guard;
+            }
+        }
+
+        $limit = max(1, (int) ($args['limit'] ?? 60));
+        $classes = [];
+        foreach ($sourceDirs as $dir) {
+            foreach ($this->scanPhpClasses(rtrim($dir, '/')) as $name => $info) {
+                if (isset($classes[$name])) {
+                    $classes[$name]['methods'] = array_values(array_unique(array_merge($classes[$name]['methods'], $info['methods'])));
+                    $classes[$name]['parents'] = array_values(array_unique(array_merge($classes[$name]['parents'], $info['parents'])));
+                    continue;
+                }
+                $classes[$name] = $info;
+            }
+        }
+        if (empty($classes)) {
+            return '❌ ไม่พบคลาส PHP ใน '.$args['source_dir'];
+        }
+
+        $docs = $this->listDocs(rtrim($args['docs_dir'], '/'), 'md');
+        if (empty($docs)) {
+            return '❌ ไม่พบไฟล์ .md ใน '.$args['docs_dir'];
+        }
+
+        $ok = 0;
+        $missing = [];
+        $unknownClass = [];
+        $unverifiable = [];
+        $onSubclass = [];
+
+        foreach ($docs as $doc) {
+            $text = (string) file_get_contents($doc);
+            if (!preg_match_all('/\b([A-Z]\w+)::(\w+)\s*\(/', $text, $m, PREG_SET_ORDER)) {
+                continue;
+            }
+            foreach ($m as [$_, $cls, $method]) {
+                if (!isset($classes[$cls])) {
+                    $unknownClass[$cls] = ($unknownClass[$cls] ?? 0) + 1;
+                    continue;
+                }
+                [$methods, $resolved] = $this->resolveMethods($cls, $classes);
+                if (in_array($method, $methods, true)) {
+                    $ok++;
+                    continue;
+                }
+                if (!$resolved) {
+                    // มีบรรพบุรุษหรือ trait ที่หาไม่เจอ / มี __call — ยืนยันไม่ได้ ไม่กล่าวหา
+                    $unverifiable["$cls::$method"] = ($unverifiable["$cls::$method"] ?? 0) + 1;
+                    continue;
+                }
+                $child = $this->findOnSubclass($cls, $method, $classes);
+                if ($child !== null) {
+                    // เอกสารเรียกชื่อคลาสแม่ ทั้งที่เมธอดอยู่ที่คลาสลูก — แก้ชื่อ ไม่ใช่ลบ
+                    $key = "$cls::$method|$child";
+                    $onSubclass[$key] = ($onSubclass[$key] ?? 0) + 1;
+                    continue;
+                }
+                $missing["$cls::$method"] = ($missing["$cls::$method"] ?? 0) + 1;
+            }
+        }
+
+        arsort($missing);
+        arsort($unknownClass);
+        arsort($unverifiable);
+        arsort($onSubclass);
+
+        $out = "📐 PHP contract — เอกสาร ".count($docs)." ไฟล์ · ซอร์ส ".count($classes)." คลาส\n";
+        $out .= "ไล่ inheritance และ trait แล้ว\n\n";
+        $out .= "✅ อ้างถึงที่ตรงกับซอร์ส ".$ok." จุด\n";
+        $out .= "❌ คลาสมีจริงแต่ไม่มีเมธอดนั้น ".count($missing)." แบบ / ".array_sum($missing)." จุด\n";
+        $out .= "🔀 เมธอดอยู่ที่คลาสลูก เอกสารเรียกชื่อคลาสแม่ ".count($onSubclass)." แบบ / ".array_sum($onSubclass)." จุด\n";
+        $out .= "❔ ยืนยันไม่ได้ (บรรพบุรุษหาไม่เจอ หรือคลาสมี __call) ".count($unverifiable)." แบบ\n";
+        $out .= "➖ อ้างคลาสที่ไม่มีในซอร์สนี้ ".count($unknownClass)." แบบ (อาจเป็นคลาสระดับแอป)\n";
+
+        if (!empty($missing)) {
+            $out .= "\n  ▸ ไม่มีอยู่จริง — แก้หรือลบออกจากเอกสาร\n";
+            foreach (array_slice($missing, 0, $limit, true) as $ref => $n) {
+                $out .= "    $ref()  ×$n\n";
+            }
+            if (count($missing) > $limit) {
+                $out .= '    … และอีก '.(count($missing) - $limit)."\n";
+            }
+        }
+
+        if (!empty($onSubclass)) {
+            $out .= "\n  ▸ แก้ชื่อคลาสในเอกสาร ไม่ต้องลบ\n";
+            foreach (array_slice($onSubclass, 0, $limit, true) as $key => $n) {
+                [$ref, $child] = explode('|', $key);
+                $out .= "    $ref()  →  $child::".explode('::', $ref)[1]."()  ×$n\n";
+            }
+        }
+
+        if (!empty($unverifiable)) {
+            $out .= "\n  ▸ ยืนยันไม่ได้ ต้องดูด้วยตา\n";
+            foreach (array_slice($unverifiable, 0, 15, true) as $ref => $n) {
+                $out .= "    $ref()  ×$n\n";
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * หาคลาสลูกที่มีเมธอดนี้ — เอกสารมักเรียกชื่อคลาสฐานทั้งที่ของจริงอยู่ที่คลาสที่สืบทอด
+     *
+     * @param string $base
+     * @param string $method
+     * @param array $classes
+     */
+    private function findOnSubclass(string $base, string $method, array $classes): ?string
+    {
+        foreach ($classes as $name => $info) {
+            if ($name === $base || !in_array($method, $info['methods'], true)) {
+                continue;
+            }
+            [$ancestors] = $this->ancestorNames($name, $classes);
+            if (in_array($base, $ancestors, true)) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * ชื่อบรรพบุรุษทั้งหมดของคลาส
+     *
+     * @param string $class
+     * @param array $classes
+     * @param array $seen
+     *
+     * @return array{0: array<int, string>}
+     */
+    private function ancestorNames(string $class, array $classes, array $seen = []): array
+    {
+        if (isset($seen[$class]) || !isset($classes[$class])) {
+            return [[]];
+        }
+        $seen[$class] = true;
+        $out = [];
+        foreach ($classes[$class]['parents'] as $parent) {
+            $out[] = $parent;
+            [$up] = $this->ancestorNames($parent, $classes, $seen);
+            $out = array_merge($out, $up);
+        }
+
+        return [array_values(array_unique($out))];
+    }
+
+    /**
+     * อ่านคลาส/trait/interface ทั้งหมดในโฟลเดอร์ พร้อมเมธอดสาธารณะและสายสืบทอด
+     *
+     * @param string $dir
+     *
+     * @return array<string, array>
+     */
+    private function scanPhpClasses(string $dir): array
+    {
+        $classes = [];
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $src = (string) file_get_contents($file->getPathname());
+
+            // ตัดเฉพาะช่วงของแต่ละคลาสด้วยตำแหน่งเริ่มของคลาสถัดไป
+            preg_match_all(
+            // ต้องอยู่ต้นบรรทัด มิฉะนั้นคำว่า class ในคอมเมนต์จะถูกจับ แล้วกลืนประกาศจริงถัดไป
+                '/^[ \t]*(?:abstract\s+|final\s+)?(class|trait|interface)\s+(\w+)([^{]*)\{/m',
+                $src, $decls, PREG_OFFSET_CAPTURE | PREG_SET_ORDER
+            );
+            foreach ($decls as $i => $d) {
+                $name = $d[2][0];
+                $start = $d[0][1] + strlen($d[0][0]);
+                $end = isset($decls[$i + 1]) ? $decls[$i + 1][0][1] : strlen($src);
+                $body = substr($src, $start, $end - $start);
+                $header = $d[3][0];
+
+                $methods = [];
+                // ไม่ระบุ visibility ใน PHP = public
+                if (preg_match_all('/(?:^|\s)(?:(public|protected|private)\s+)?(?:static\s+)?function\s+(\w+)\s*\(/', $body, $mm, PREG_SET_ORDER)) {
+                    foreach ($mm as $one) {
+                        if (($one[1] ?? '') === 'protected' || ($one[1] ?? '') === 'private') {
+                            continue;
+                        }
+                        $methods[] = $one[2];
+                    }
+                }
+
+                $parents = [];
+                if (preg_match('/extends\s+([\w\\\\, ]+)/', $header, $ext)) {
+                    foreach (explode(',', $ext[1]) as $one) {
+                        $parents[] = $this->shortClassName($one);
+                    }
+                }
+                if (preg_match('/implements\s+([\w\\\\, ]+)/', $header, $imp)) {
+                    foreach (explode(',', $imp[1]) as $one) {
+                        $parents[] = $this->shortClassName($one);
+                    }
+                }
+                if (preg_match_all('/^\s*use\s+([\w\\\\, ]+);/m', $body, $uses)) {
+                    foreach ($uses[1] as $group) {
+                        foreach (explode(',', $group) as $one) {
+                            $parents[] = $this->shortClassName($one);
+                        }
+                    }
+                }
+
+                if (isset($classes[$name])) {
+                    // ชื่อสั้นซ้ำข้าม namespace — รวมกันเพื่อไม่ให้กล่าวหาเกินจริง
+                    $classes[$name]['methods'] = array_values(array_unique(array_merge($classes[$name]['methods'], $methods)));
+                    $classes[$name]['parents'] = array_values(array_unique(array_merge($classes[$name]['parents'], $parents)));
+                    continue;
+                }
+                $classes[$name] = ['methods' => $methods, 'parents' => array_values(array_filter(array_unique($parents)))];
+            }
+        }
+
+        return $classes;
+    }
+
+    /**
+     * @param string $raw
+     */
+    private function shortClassName(string $raw): string
+    {
+        $raw = trim($raw);
+        $parts = explode('\\', $raw);
+
+        return trim((string) end($parts));
+    }
+
+    /**
+     * รวมเมธอดของคลาสกับทุกอย่างที่สืบทอดมา
+     * คืน [รายชื่อเมธอด, ยืนยันได้ครบหรือไม่]
+     *
+     * @param string $class
+     * @param array $classes
+     * @param array $seen
+     *
+     * @return array{0: array<int, string>, 1: bool}
+     */
+    private function resolveMethods(string $class, array $classes, array $seen = []): array
+    {
+        if (isset($seen[$class])) {
+            return [[], true];
+        }
+        $seen[$class] = true;
+
+        if (!isset($classes[$class])) {
+            return [[], false];
+        }
+
+        $methods = $classes[$class]['methods'];
+        $complete = !in_array('__call', $methods, true) && !in_array('__callStatic', $methods, true);
+
+        foreach ($classes[$class]['parents'] as $parent) {
+            [$inherited, $ok] = $this->resolveMethods($parent, $classes, $seen);
+            $methods = array_merge($methods, $inherited);
+            $complete = $complete && $ok;
+        }
+
+        return [array_values(array_unique($methods)), $complete];
     }
 
     // ───────────────────────────── core ─────────────────────────────

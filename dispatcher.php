@@ -69,7 +69,7 @@ class Dispatcher
         'file_context_get', 'file_context_search', 'file_context_summary',
         'evolution_report', 'code_diff',
         'handoff_get', 'handoff_status',
-        'api_contract_check', 'api_contract_kb_impact'
+        'api_contract_check', 'api_contract_kb_impact', 'php_contract_check'
     ];
 
     /**
