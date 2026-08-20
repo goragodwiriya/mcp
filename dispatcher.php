@@ -79,7 +79,7 @@ class Dispatcher
         'snippet_delete', 'knowledge_delete', 'knowledge_delete_source',
         'pattern_delete', 'global_forget', 'project_forget',
         'handoff_clear', 'code_diff_apply', 'run_code', 'project_activate',
-        'api_contract_sync', 'api_surface_sync'
+        'api_contract_sync', 'api_surface_sync', 'docs_scaffold'
     ];
 
     /**

@@ -71,8 +71,20 @@ const WidgetManager = {
 };
 JS);
 
+// เขียนแบบหลายบรรทัดให้เหมือนซอร์สจริง — ตัวดึงเมธอดอาศัยย่อหน้าต้นบรรทัด
+// เพื่อไม่ให้ไปจับการเรียกฟังก์ชันที่ซ้อนอยู่ในตัวเมธอด
 file_put_contents($repo.'/Now/js/OrphanManager.js', <<<'JS'
-const OrphanManager = { ping() { return true; } };
+/**
+ * Orphan Manager
+ */
+const OrphanManager = {
+  /**
+   * Say hello
+   */
+  ping(times = 1) {
+    return times;
+  }
+};
 JS);
 
 // เอกสารไทย: ประกาศ start() ซึ่งไม่มีในซอร์ส และ startWidget() ซึ่งมีจริง
@@ -271,6 +283,30 @@ $before = (int) $pdo->query("SELECT COUNT(*) FROM knowledge WHERE source LIKE '%
 $tools->handle('api_surface_sync', ['repo_path' => $repo, 'confirm' => true]);
 $after = (int) $pdo->query("SELECT COUNT(*) FROM knowledge WHERE source LIKE '%#api-surface'")->fetchColumn();
 check('api surface: รันซ้ำแล้วไม่เกิดรายการซ้ำ', $before === $after && $before > 0);
+
+// ─── docs_scaffold ──────────────────────────────────────────────────────────
+
+$handWritten = file_get_contents($repo.'/docs/th/WidgetManager.md');
+
+$tools->handle('docs_scaffold', ['repo_path' => $repo, 'confirm' => true]);
+
+check('scaffold: สร้างเอกสารให้คลาสที่ยังไม่มี',
+    file_exists($repo.'/docs/th/OrphanManager.md') && file_exists($repo.'/docs/en/OrphanManager.md'));
+check('scaffold: ไม่แตะเอกสารที่มีอยู่แล้ว',
+    file_get_contents($repo.'/docs/th/WidgetManager.md') === $handWritten);
+
+$generated = file_get_contents($repo.'/docs/th/OrphanManager.md');
+check('scaffold: มี signature พร้อมพารามิเตอร์', str_contains($generated, 'ping(times = 1)'));
+check('scaffold: ดึงคำอธิบายจาก JSDoc มาด้วย', str_contains($generated, 'Say hello'));
+check('scaffold: ติดเครื่องหมายว่า generate มา', str_contains($generated, 'docs_scaffold'));
+
+// overwrite ต้องทับเฉพาะไฟล์ที่ tool สร้างเอง ไม่แตะของคนเขียน
+file_put_contents($repo.'/docs/th/OrphanManager.md', $generated."\n\nแก้เพิ่มภายหลัง");
+$tools->handle('docs_scaffold', ['repo_path' => $repo, 'overwrite' => true, 'confirm' => true]);
+check('scaffold: overwrite ทับไฟล์ที่ตัวเองสร้าง',
+    !str_contains(file_get_contents($repo.'/docs/th/OrphanManager.md'), 'แก้เพิ่มภายหลัง'));
+check('scaffold: overwrite ต้องไม่ทับเอกสารที่คนเขียน',
+    file_get_contents($repo.'/docs/th/WidgetManager.md') === $handWritten);
 
 // ─── cleanup ────────────────────────────────────────────────────────────────
 

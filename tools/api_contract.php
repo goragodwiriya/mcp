@@ -101,6 +101,21 @@ class ApiContractTools
                 ]
             ],
             [
+                'name' => 'docs_scaffold',
+                'description' => 'สร้างไฟล์เอกสารของคลาสที่ยังไม่มี จากซอร์สโดยตรง — header JSDoc, signature, คำอธิบายต่อเมธอด, data attribute และ dependency รันซ้ำได้เมื่อโค้ดเปลี่ยน',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo'],
+                        'profile' => ['type' => 'string', 'enum' => ['nowjs'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
+                        'only' => ['type' => 'string', 'description' => 'ทำเฉพาะคลาสนี้ คั่นด้วย comma (optional)'],
+                        'overwrite' => ['type' => 'boolean', 'description' => 'เขียนทับไฟล์ที่มีอยู่ด้วย (default false — สร้างเฉพาะที่ยังไม่มี)'],
+                        'confirm' => ['type' => 'boolean', 'description' => 'ต้องเป็น true จึงจะเขียนไฟล์จริง']
+                    ],
+                    'required' => ['repo_path']
+                ]
+            ],
+            [
                 'name' => 'api_contract_sync',
                 'description' => 'เปลี่ยน knowledge chunk ที่อ้างเมธอดซึ่งซอร์สไม่มี ให้เป็น deprecated — ย้อนกลับได้ด้วย knowledge_update ต้องส่ง confirm=true',
                 'inputSchema' => [
@@ -123,6 +138,7 @@ class ApiContractTools
             'api_contract_sync' => $this->kbImpact($args, true),
             'php_contract_check' => $this->phpCheck($args),
             'api_surface_sync' => $this->apiSurfaceSync($args),
+            'docs_scaffold' => $this->docsScaffold($args),
             default => throw new InvalidArgumentException("Unknown api_contract tool: $name"),
         };
     }
@@ -706,6 +722,259 @@ class ApiContractTools
         }
         if (!$confirm) {
             $out .= "\n💡 ส่ง confirm=true เพื่อเขียนจริง";
+        }
+
+        return $out;
+    }
+
+    /**
+     * ดึงข้อมูลที่บรรยายคลาสได้ ออกจากซอร์สโดยตรง
+     *
+     * ทุกอย่างที่คืนมาต้องอ่านได้จากไฟล์ ไม่มีการเดาหรือแต่งเพิ่ม
+     * คำอธิบายมาจาก JSDoc ที่คนเขียนไว้ในซอร์สเอง จึงถือเป็นของจริง
+     *
+     * @param string $body
+     * @param array $knownClasses ชื่อคลาสอื่นในรีโป ใช้หา dependency
+     *
+     * @return array
+     */
+    private function describeSource(string $body, array $knownClasses): array
+    {
+        // JSDoc ก้อนแรกของไฟล์ = คำอธิบายรวมของคลาส
+        $summary = '';
+        if (preg_match('/\A\s*\/\*\*(.*?)\*\//s', $body, $m)) {
+            $lines = [];
+            foreach (explode("\n", $m[1]) as $line) {
+                $line = trim(preg_replace('/^\s*\*+[ \t]?/', '', $line));
+                if ($line === '' || str_starts_with($line, '@')) {
+                    continue;
+                }
+                $lines[] = $line;
+            }
+            $summary = implode(' ', $lines);
+        }
+
+        // เมธอดพร้อม signature และ JSDoc ที่อยู่เหนือมัน
+        $methods = [];
+        $pattern = '/(?:\/\*\*(?<doc>(?:(?!\*\/).)*)\*\/\s*)?^[ \t]{2,4}(?<static>static[ \t]+)?(?<async>async[ \t]+)?(?<name>[a-z][A-Za-z0-9_]*)[ \t]*\((?<args>[^)]*)\)[ \t]*\{/ms';
+        if (preg_match_all($pattern, $body, $mm, PREG_SET_ORDER)) {
+            foreach ($mm as $one) {
+                $name = $one['name'];
+                if (str_starts_with($name, '_') || in_array($name, ['for', 'if', 'while', 'switch', 'catch', 'constructor'], true)) {
+                    continue;
+                }
+                $desc = '';
+                if (!empty($one['doc'])) {
+                    $parts = [];
+                    foreach (explode("\n", $one['doc']) as $line) {
+                        $line = trim(preg_replace('/^\s*\*+[ \t]?/', '', $line));
+                        if ($line === '' || str_starts_with($line, '@')) {
+                            continue;
+                        }
+                        $parts[] = $line;
+                    }
+                    $desc = implode(' ', $parts);
+                }
+                $args = trim(preg_replace('/\s+/', ' ', $one['args']));
+                $methods[$name] = [
+                    'signature' => trim(($one['static'] ?? '').($one['async'] ?? '')).($one['static'] || $one['async'] ? ' ' : '').$name.'('.$args.')',
+                    'desc' => $desc
+                ];
+            }
+        }
+        ksort($methods);
+
+        // data attribute ที่คลาสนี้อ่าน
+        $attrs = [];
+        if (preg_match_all('/[\'"](data-[a-z0-9-]+)[\'"]/', $body, $am)) {
+            $attrs = $am[1];
+        }
+        if (preg_match_all('/dataset\.([a-zA-Z0-9]+)/', $body, $dm)) {
+            foreach ($dm[1] as $camel) {
+                $attrs[] = 'data-'.strtolower(preg_replace('/([A-Z])/', '-$1', $camel));
+            }
+        }
+        $attrs = array_values(array_unique($attrs));
+        sort($attrs);
+
+        // คลาสอื่นในรีโปที่ถูกอ้างถึง
+        $deps = [];
+        foreach ($knownClasses as $other) {
+            if (preg_match('/(?<![A-Za-z0-9_$])'.preg_quote($other, '/').'\./', $body)) {
+                $deps[] = $other;
+            }
+        }
+        sort($deps);
+
+        return ['summary' => $summary, 'methods' => $methods, 'attrs' => $attrs, 'deps' => $deps];
+    }
+
+    /** ข้อความที่ปรากฏเฉพาะในไฟล์ที่ tool นี้สร้าง ใช้แยกจากเอกสารที่คนเขียน */
+    private const GENERATED_MARKER = 'docs_scaffold';
+
+    /**
+     * ประกอบเนื้อหาเอกสารหนึ่งไฟล์
+     *
+     * @param string $class
+     * @param array $info
+     * @param array $meta
+     * @param string $lang
+     */
+    private function renderDocPage(string $class, array $info, array $meta, string $lang): string
+    {
+        $th = $lang === 'th';
+        $md = "# $class\n\n";
+        if ($info['summary'] !== '') {
+            $md .= $info['summary']."\n\n";
+        }
+        $md .= '> '.($th
+            ? "หน้านี้สร้างจากซอร์สโดยตรงเมื่อ ".date('Y-m-d')." คำอธิบายมาจาก JSDoc ในไฟล์\n> รันซ้ำได้ด้วย `docs_scaffold` เมื่อโค้ดเปลี่ยน อย่าแก้ด้วยมือถ้าตั้งใจให้ generate ต่อ"
+            : "Generated from source on ".date('Y-m-d').". Descriptions come from JSDoc in the file.\n> Re-run `docs_scaffold` when the code changes; hand edits are lost on regeneration")."\n\n";
+
+        $md .= '## '.($th ? 'ที่มา' : 'Source')."\n\n";
+        $md .= '- '.($th ? 'ไฟล์' : 'File').": `{$meta['path']}` ({$meta['lines']} ".($th ? 'บรรทัด' : 'lines').")\n";
+        $md .= '- '.($th ? 'รูปแบบ' : 'Form').": {$meta['form']}\n\n";
+
+        $md .= '## '.($th ? 'เมธอดสาธารณะ' : 'Public methods').' ('.count($info['methods']).")\n\n";
+        if (empty($info['methods'])) {
+            $md .= ($th ? 'ไม่มี' : 'None')."\n\n";
+        } else {
+            foreach ($info['methods'] as $name => $one) {
+                $md .= "### `{$one['signature']}`\n\n";
+                $md .= ($one['desc'] !== '' ? $one['desc'] : '_'.($th ? 'ยังไม่มีคำอธิบายในซอร์ส' : 'No description in source').'_')."\n\n";
+            }
+        }
+
+        if (!empty($info['attrs'])) {
+            $md .= '## '.($th ? 'Data attribute ที่ใช้' : 'Data attributes used')."\n\n";
+            $md .= '`'.implode('` · `', $info['attrs'])."`\n\n";
+        }
+
+        if (!empty($info['deps'])) {
+            $md .= '## '.($th ? 'พึ่งพาคลาสอื่น' : 'Depends on')."\n\n";
+            $md .= '`'.implode('` · `', $info['deps'])."`\n\n";
+        }
+
+        return $md;
+    }
+
+    /**
+     * สร้างไฟล์เอกสารของคลาสที่ยังไม่มี
+     *
+     * @param array $args
+     */
+    private function docsScaffold(array $args): string
+    {
+        $guard = $this->guardPath($args['repo_path']);
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        $scan = $this->scan($args);
+        if (is_string($scan)) {
+            return $scan;
+        }
+
+        $confirm = !empty($args['confirm']);
+        $overwrite = !empty($args['overwrite']);
+        $only = [];
+        if (!empty($args['only'])) {
+            $only = array_filter(array_map('trim', explode(',', (string) $args['only'])));
+        }
+
+        $known = array_keys($scan['sourceMethods']);
+        $langs = array_keys($scan['docFilesByLang']);
+        $written = [];
+        $skipped = 0;
+        $coverage = [];
+        $handWritten = [];
+
+        foreach ($scan['sourceMethods'] as $class => $src) {
+            if (!empty($only) && !in_array($class, $only, true)) {
+                continue;
+            }
+            $missing = [];
+            foreach ($langs as $lang) {
+                $existing = $scan['docFilesByLang'][$lang][$class] ?? null;
+                if ($existing === null) {
+                    $missing[] = $lang;
+                    continue;
+                }
+                if (!$overwrite) {
+                    continue;
+                }
+                // overwrite ทับได้เฉพาะไฟล์ที่ tool นี้สร้างเอง
+                // เอกสารที่คนเขียนต้องไม่ถูกกลืนหายเพราะสั่งผิดครั้งเดียว
+                if (str_contains((string) file_get_contents($existing), self::GENERATED_MARKER)) {
+                    $missing[] = $lang;
+                } else {
+                    $handWritten[] = $lang.'/'.$class.'.md';
+                }
+            }
+            if (empty($missing)) {
+                $skipped++;
+                continue;
+            }
+
+            $body = $src['body'];
+            $isClass = (bool) preg_match('/^(?:export\s+)?class\s+'.preg_quote($class, '/').'\b/m', $body);
+            $info = $this->describeSource($body, array_diff($known, [$class]));
+            $meta = [
+                'path' => str_replace($scan['repo'].'/', '', $src['path']),
+                'lines' => substr_count($body, "\n") + 1,
+                'form' => $isClass ? 'ES class' : 'object literal (singleton)'
+            ];
+
+            foreach ($missing as $lang) {
+                $target = $scan['repo'].'/docs/'.$lang.'/'.$class.'.md';
+                if ($confirm) {
+                    file_put_contents($target, $this->renderDocPage($class, $info, $meta, $lang));
+                }
+                $written[] = $lang.'/'.$class.'.md';
+            }
+
+            // คุณภาพของหน้าขึ้นกับ JSDoc ในซอร์ส บอกไว้ว่าตรงไหนยังว่าง
+            $total = count($info['methods']);
+            $described = 0;
+            foreach ($info['methods'] as $one) {
+                if ($one['desc'] !== '') {
+                    $described++;
+                }
+            }
+            if ($total > 0 && $described < $total) {
+                $coverage[$class] = "$described/$total";
+            }
+        }
+
+        $out = '📝 docs scaffold — '.($confirm ? 'เขียนไฟล์แล้ว' : 'dry run — ยังไม่เขียน')."\n";
+        $out .= 'สร้าง '.count($written).' ไฟล์ · ข้ามที่มีอยู่แล้ว '.$skipped." คลาส\n";
+        if (!empty($handWritten)) {
+            $out .= '🛡️ ไม่แตะเอกสารที่คนเขียน '.count($handWritten)." ไฟล์ แม้สั่ง overwrite\n";
+        }
+        $out .= "\n";
+        $out .= implode("\n", array_slice($written, 0, 20));
+        if (count($written) > 20) {
+            $out .= "\n… และอีก ".(count($written) - 20);
+        }
+        if (!empty($coverage)) {
+            uasort($coverage, static function ($a, $b) {
+                [$da, $ta] = array_map('intval', explode('/', $a));
+                [$db, $tb] = array_map('intval', explode('/', $b));
+
+                return ($da / max($ta, 1)) <=> ($db / max($tb, 1));
+            });
+            $out .= "\n\n⚠️ ซอร์สยังไม่มี JSDoc ครบ หน้าที่สร้างจึงมีแต่ signature\n";
+            $out .= "   เขียน JSDoc ในซอร์สแล้วรัน docs_scaffold ซ้ำ เอกสารจะดีขึ้นเอง\n";
+            foreach (array_slice($coverage, 0, 12, true) as $class => $ratio) {
+                $out .= "   $class  $ratio\n";
+            }
+            if (count($coverage) > 12) {
+                $out .= '   … และอีก '.(count($coverage) - 12)."\n";
+            }
+        }
+
+        if (!$confirm) {
+            $out .= "\n💡 ส่ง confirm=true เพื่อเขียนจริง · overwrite=true เพื่อสร้างใหม่ทับของเดิม";
         }
 
         return $out;
