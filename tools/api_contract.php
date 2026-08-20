@@ -88,6 +88,19 @@ class ApiContractTools
                 ]
             ],
             [
+                'name' => 'api_surface_sync',
+                'description' => 'สร้าง/อัปเดตความรู้ "หน้าตา API" หนึ่งรายการต่อคลาส จากซอร์สโดยตรง เก็บเป็น canonical + source-validated — รันซ้ำได้ ข้อมูลมาจากการอ่านซอร์สล้วน ไม่มีการแต่งเนื้อหา',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/nowjs'],
+                        'profile' => ['type' => 'string', 'enum' => ['nowjs'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
+                        'confirm' => ['type' => 'boolean', 'description' => 'ต้องเป็น true จึงจะเขียนจริง มิฉะนั้นเป็น dry run']
+                    ],
+                    'required' => ['repo_path']
+                ]
+            ],
+            [
                 'name' => 'api_contract_sync',
                 'description' => 'เปลี่ยน knowledge chunk ที่อ้างเมธอดซึ่งซอร์สไม่มี ให้เป็น deprecated — ย้อนกลับได้ด้วย knowledge_update ต้องส่ง confirm=true',
                 'inputSchema' => [
@@ -109,6 +122,7 @@ class ApiContractTools
             'api_contract_kb_impact' => $this->kbImpact($args, false),
             'api_contract_sync' => $this->kbImpact($args, true),
             'php_contract_check' => $this->phpCheck($args),
+            'api_surface_sync' => $this->apiSurfaceSync($args),
             default => throw new InvalidArgumentException("Unknown api_contract tool: $name"),
         };
     }
@@ -588,6 +602,113 @@ class ApiContractTools
         }
 
         return [array_values(array_unique($methods)), $complete];
+    }
+
+    /**
+     * สร้างความรู้ "หน้าตา API" ต่อคลาส จากการอ่านซอร์สล้วน ๆ
+     *
+     * ทำไมต้อง generate ไม่ใช่ให้โมเดลสรุป:
+     * ปัญหาทั้งหมดที่ KB นี้เจอมาเกิดจากข้อความที่ไม่มีใครตรวจกับซอร์ส
+     * รายการที่ tool นี้สร้างจึงมีแต่ข้อเท็จจริงที่อ่านจากไฟล์ได้ และรันซ้ำได้ทุกเมื่อ
+     *
+     * @param array $args
+     */
+    private function apiSurfaceSync(array $args): string
+    {
+        $guard = $this->guardPath($args['repo_path']);
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        $scan = $this->scan($args);
+        if (is_string($scan)) {
+            return $scan;
+        }
+
+        $confirm = !empty($args['confirm']);
+        $repo = $scan['repo'];
+        $written = 0;
+        $preview = [];
+
+        $del = $this->pdo->prepare('DELETE FROM knowledge WHERE source = ?');
+        $ins = $this->pdo->prepare(
+            'INSERT INTO knowledge (title, content, source, tags, scope_type, scope_name, area, kind, confidence, status, source_type, chunk_index, chunk_total)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)'
+        );
+
+        foreach ($scan['sourceMethods'] as $class => $src) {
+            $body = $src['body'];
+            $isClass = (bool) preg_match('/^(?:export\s+)?class\s+'.preg_quote($class, '/').'\b/m', $body);
+            $form = $isClass ? 'ES class' : 'object literal (singleton)';
+
+            // เมธอดสาธารณะ — ตัดตัวที่ขึ้นต้นด้วย _ ซึ่งถือเป็นภายใน
+            // ฟังก์ชัน global ของเบราว์เซอร์ที่ถูกเรียกในตัวเมธอด แล้ว regex จับติดมาด้วย
+            $globals = [
+                'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
+                'requestAnimationFrame', 'cancelAnimationFrame', 'queueMicrotask',
+                'fetch', 'parseInt', 'parseFloat', 'isNaN', 'encodeURIComponent',
+                'decodeURIComponent', 'structuredClone'
+            ];
+            $methods = array_values(array_filter(
+                $src['methods'],
+                static fn ($m) => !str_starts_with($m, '_')
+                    && $m !== 'constructor'
+                    && !in_array($m, $globals, true)
+            ));
+
+            $langs = [];
+            foreach ($scan['docFilesByLang'] as $lang => $files) {
+                if (isset($files[$class])) {
+                    $langs[] = $lang;
+                }
+            }
+
+            $lines = substr_count($body, "\n") + 1;
+            $md = "# $class\n\n";
+            $md .= "หน้าตา API ที่อ่านจากซอร์สโดยตรง — ".date('Y-m-d')."\n\n";
+            $md .= "- ไฟล์: `".str_replace($repo.'/', '', $src['path'])."` ($lines บรรทัด)\n";
+            $md .= "- รูปแบบ: $form\n";
+            $md .= '- เอกสาร: '.(empty($langs) ? '**ยังไม่มี**' : implode(', ', $langs))."\n\n";
+            $md .= '## เมธอดสาธารณะ ('.count($methods).")\n\n";
+            $md .= empty($methods) ? "ไม่มี\n" : '`'.implode('()` · `', $methods)."()`\n";
+            $md .= "\n> รายการนี้ generate จากซอร์ส ถ้าไม่ตรงกับไฟล์แปลว่ารายการเก่า ให้รัน api_surface_sync ใหม่\n";
+            $md .= "> ชื่อที่ไม่อยู่ในรายการนี้ ไม่มีอยู่จริง ไม่ว่าเอกสารจะเขียนไว้อย่างไร\n";
+
+            $source = $src['path'].'#api-surface';
+            $preview[] = $class.' — '.count($methods).' เมธอด'.(empty($langs) ? ' · ไม่มีเอกสาร' : '');
+
+            if ($confirm) {
+                $del->execute([$source]);
+                $ins->execute([
+                    "$class — หน้าตา API",
+                    $md,
+                    $source,
+                    'nowjs,api-surface,'.strtolower($class).',generated',
+                    'framework',
+                    'Now.js',
+                    'component',
+                    'canonical',
+                    'source-validated',
+                    'active',
+                    // อ่านจากซอร์สโดยตรง ไม่ใช่ข้อความที่ generate ขึ้นมาลอย ๆ
+                    // ค่า generated จะถูกจัดอันดับไว้ท้ายสุด ทั้งที่นี่คือหน้าตาของซอร์สเอง
+                    'source_code'
+                ]);
+                $written++;
+            }
+        }
+
+        $out = '📚 API surface — '.count($scan['sourceMethods'])." คลาส จาก $repo\n";
+        $out .= $confirm ? "เขียนลง KB แล้ว $written รายการ (canonical · source-validated)\n\n" : "dry run — ยังไม่เขียน\n\n";
+        $out .= implode("\n", array_slice($preview, 0, 12))."\n";
+        if (count($preview) > 12) {
+            $out .= '… และอีก '.(count($preview) - 12)."\n";
+        }
+        if (!$confirm) {
+            $out .= "\n💡 ส่ง confirm=true เพื่อเขียนจริง";
+        }
+
+        return $out;
     }
 
     // ───────────────────────────── core ─────────────────────────────

@@ -246,6 +246,32 @@ check('PHP: ข้ามคลาสที่มี namespace ของแอป
 check('PHP: ข้ามบรรทัดที่เอกสารบอกเองว่าไม่มี',
     !str_contains($php_report, 'Base::alsoNeverExisted()'));
 
+// ─── api_surface_sync ───────────────────────────────────────────────────────
+
+$dry = $tools->handle('api_surface_sync', ['repo_path' => $repo]);
+check('api surface: dry run ไม่เขียนอะไร',
+    str_contains($dry, 'dry run') &&
+    (int) $pdo->query("SELECT COUNT(*) FROM knowledge WHERE source LIKE '%#api-surface'")->fetchColumn() === 0);
+
+$tools->handle('api_surface_sync', ['repo_path' => $repo, 'confirm' => true]);
+$row = $pdo->query("SELECT * FROM knowledge WHERE source LIKE '%WidgetManager.js#api-surface'")->fetch();
+
+check('api surface: สร้างรายการต่อคลาส', is_array($row));
+check('api surface: เป็น canonical + source-validated',
+    ($row['kind'] ?? '') === 'canonical' && ($row['confidence'] ?? '') === 'source-validated');
+check('api surface: source_type เป็น source_code จึงจัดอันดับสูงกว่า doc',
+    ($row['source_type'] ?? '') === 'source_code');
+check('api surface: มีเมธอดจริงอยู่ในรายการ', str_contains($row['content'] ?? '', 'startWidget()'));
+check('api surface: ไม่เอาฟังก์ชัน global ของเบราว์เซอร์',
+    !str_contains($row['content'] ?? '', 'setTimeout()'));
+check('api surface: บอกได้ว่าคลาสไหนยังไม่มีเอกสาร',
+    str_contains((string) $pdo->query("SELECT content FROM knowledge WHERE source LIKE '%OrphanManager.js#api-surface'")->fetchColumn(), 'ยังไม่มี'));
+
+$before = (int) $pdo->query("SELECT COUNT(*) FROM knowledge WHERE source LIKE '%#api-surface'")->fetchColumn();
+$tools->handle('api_surface_sync', ['repo_path' => $repo, 'confirm' => true]);
+$after = (int) $pdo->query("SELECT COUNT(*) FROM knowledge WHERE source LIKE '%#api-surface'")->fetchColumn();
+check('api surface: รันซ้ำแล้วไม่เกิดรายการซ้ำ', $before === $after && $before > 0);
+
 // ─── cleanup ────────────────────────────────────────────────────────────────
 
 $rrmdir = static function (string $dir) use (&$rrmdir): void {
