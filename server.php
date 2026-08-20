@@ -29,6 +29,7 @@ $config = require $configFile;
 
 // Load dispatcher
 require_once __DIR__.'/dispatcher.php';
+require_once __DIR__.'/tools/agent_rules.php';
 
 // สร้าง DB connection
 try {
@@ -126,7 +127,7 @@ while (($line = fgets(STDIN)) !== false) {
                     'name' => 'personal-kb',
                     'version' => '1.6.0'
                 ],
-                'instructions' => serverInstructions()
+                'instructions' => serverInstructions($pdo)
             ];
             sendResult($id, $initResult);
             logMcpRequest($pdo, $sessionId, $method, null, $params, $initResult,
@@ -258,26 +259,6 @@ fwrite(STDERR, "[MCP] Server stopped.\n");
 
 // ─── Helpers ────────────────────────────────────────────────
 
-/**
- * Server instructions ที่ส่งให้ AI client ตอน initialize —
- * สอนโมเดลว่าควรใช้ tool ไหน เมื่อไหร่ ตาม workflow ของ KB นี้
- */
-function serverInstructions(): string
-{
-    return <<<'TEXT'
-Personal knowledge base for Kotchasan and Now.js development. Workflow:
-
-1. START: When working inside a repository, call `project_activate` with the repo path first (preview mode by default) to load project rules and context. Otherwise call `project_context` or `project_bootstrap` with the project name.
-2. LOOKUP before answering framework questions (Kotchasan, Now.js): call `knowledge_search` (add scope_type="framework"). For project-specific context use `project_recall`; for cross-project user preferences use `global_search`. Prefer results with kind="canonical" and higher confidence.
-3. SAVE as you work: durable facts/docs -> `knowledge_add`; project decisions -> `project_remember`; user preferences that apply everywhere -> `global_remember`; reusable code -> `snippet_save` or `pattern_save`; runtime errors and their fixes -> `error_learn`.
-4. AFTER using retrieved knowledge in an answer or code, call `context_usage_bump` with its id so ranking improves.
-5. HANDOFF: Before ending an unfinished task, call `handoff_save` with current state and next steps. When resuming work, call `handoff_get` first.
-6. `db_*` tools are read-only database inspection (schemas, tables, SELECT queries). `file_context_*` read workspace files within allowed paths only.
-7. For code generation tasks, `code_plan` gathers relevant canonical knowledge before writing; `code_validate`/`security_scan` check the result.
-
-Content may be in Thai or English; search both if the first query returns nothing.
-TEXT;
-}
 
 /**
  * Write one MCP request/response record to mcp_request_log.

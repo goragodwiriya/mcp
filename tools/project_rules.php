@@ -29,8 +29,9 @@ class ProjectRulesTools
             [
                 'name' => 'project_activate',
                 'description' =>
-                    'เริ่มโปรเจกต์ใหม่แบบ editor-agnostic: scan repo, สร้าง AGENTS.md + .github/instructions/ จาก template, ' .
-                    'และ bootstrap project_memory อัตโนมัติ — ใช้ได้กับ Cursor, Copilot, Claude Code หรือ MCP client ใดก็ได้',
+                    'เขียนไฟล์ AGENTS.md + .github/instructions/ ลง repo สำหรับ editor ที่ต่อ MCP นี้ไม่ได้ เช่น GitHub Copilot ' .
+                    'พร้อม bootstrap project_memory — ไม่ใช่วิธีโหลดกฎ กฎถูกส่งให้ client ทุกตัวตอน initialize อยู่แล้ว ' .
+                    'ไฟล์ที่ tool นี้สร้างเป็นสำเนาที่เก่าได้ ไม่ใช่แหล่งความจริง',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -325,7 +326,10 @@ class ProjectRulesTools
             $preview = mb_substr(trim(preg_replace('/\s+/', ' ', $content)), 0, 120);
             $out .= "  • $rel (".strlen($content)." bytes)\n    {$preview}...\n";
         }
-        $out .= "\nTo write files, rerun with apply=true (and overwrite=true to replace existing files).";
+        $out .= "\nTo write files, rerun with apply=true (and overwrite=true to replace existing files).\n";
+        $out .= "\n⚠️ ไฟล์เหล่านี้เป็นสำเนาสำหรับ editor ที่ต่อ MCP ไม่ได้ ไม่ใช่แหล่งความจริง\n";
+        $out .= "   กฎตัวจริงอยู่ใน knowledge scope operations:Agent Rules และถูกส่งตอน initialize\n";
+        $out .= "   สร้างเมื่อจำเป็นเท่านั้น ทุกสำเนาที่เพิ่มคือจุดที่กฎจะเก่าแยกจากกันได้อีกจุด";
 
         return $out;
     }

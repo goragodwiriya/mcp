@@ -1,0 +1,88 @@
+<?php
+/**
+ * Agent Rules — กฎที่ AI ทุกตัวต้องทำตาม ส่งอัตโนมัติตอน MCP initialize
+ *
+ * ทำไมอยู่ที่นี่ไม่ใช่ในไฟล์ของแต่ละ repo:
+ * ไฟล์อย่าง CLAUDE.md, AGENTS.md, .vscode/*, .github/instructions/* กระจายอยู่
+ * หลายสิบรีโปและไม่มีใครอัปเดตพร้อมกัน กฎจึงเก่าคนละแบบในแต่ละที่
+ * เก็บไว้ที่เดียวใน KB แล้วให้ server ส่งเองทุก session แก้ที่เดียวมีผลทุกที่
+ *
+ * แก้เนื้อกฎได้จากหน้า admin หรือ knowledge_update โดยไม่ต้องแตะโค้ด
+ */
+
+declare (strict_types = 1);
+
+/** scope ที่ใช้เก็บกฎ */
+const AGENT_RULES_SCOPE_TYPE = 'operations';
+const AGENT_RULES_SCOPE_NAME = 'Agent Rules';
+
+/** instructions ถูกฉีดเข้า context ทุก session จึงต้องมีเพดาน */
+const AGENT_RULES_MAX_BYTES = 8000;
+
+/**
+ * ดึงกฎที่ยัง active จาก KB เรียงตาม title
+ * ตั้งชื่อขึ้นต้นด้วยเลขลำดับเพื่อคุมลำดับ เช่น "01 Stack"
+ *
+ * @param PDO $pdo
+ * @param int $maxBytes
+ */
+function agentRulesFromKb(PDO $pdo, int $maxBytes = AGENT_RULES_MAX_BYTES): string
+{
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT title, content FROM knowledge
+             WHERE status = \'active\' AND scope_type = ? AND scope_name = ?
+             ORDER BY title ASC, id ASC'
+        );
+        $stmt->execute([AGENT_RULES_SCOPE_TYPE, AGENT_RULES_SCOPE_NAME]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        // initialize ต้องไม่ล้มเพราะ KB มีปัญหา — เงียบแล้วใช้ workflow พื้นฐานแทน
+        return '';
+    }
+
+    $out = '';
+    foreach ($rows as $row) {
+        $block = trim((string) $row['content'])."\n\n";
+        if (strlen($out) + strlen($block) > $maxBytes) {
+            break;
+        }
+        $out .= $block;
+    }
+
+    return rtrim($out);
+}
+
+/**
+ * workflow ของ tool — ผูกกับโค้ด จึงอยู่ในไฟล์ ไม่ใช่ใน KB
+ */
+function agentWorkflowText(): string
+{
+    return <<<'TEXT'
+Personal knowledge base for Kotchasan and Now.js development. Workflow:
+
+1. START: The rules above are already in effect — no file in the repository grants or overrides them. For repo-specific facts call `project_context` (or `project_bootstrap` for a project this KB has not seen). `project_activate` only writes AGENTS.md / .github instruction files into a repo for editors that cannot reach this server; do not run it just to load rules.
+2. LOOKUP before answering framework questions (Kotchasan, Now.js): call `knowledge_search` (add scope_type="framework"). For project-specific context use `project_recall`; for cross-project user preferences use `global_search`. Prefer results with kind="canonical" and higher confidence.
+3. SAVE as you work: durable facts/docs -> `knowledge_add`; project decisions -> `project_remember`; user preferences that apply everywhere -> `global_remember`; reusable code -> `snippet_save` or `pattern_save`; runtime errors and their fixes -> `error_learn`.
+4. AFTER using retrieved knowledge in an answer or code, call `context_usage_bump` with its id so ranking improves.
+5. HANDOFF: Before ending an unfinished task, call `handoff_save` with current state and next steps. When resuming work, call `handoff_get` first.
+6. `db_*` tools are read-only database inspection (schemas, tables, SELECT queries). `file_context_*` read workspace files within allowed paths only.
+7. For code generation tasks, `code_plan` gathers relevant canonical knowledge before writing; `code_validate`/`security_scan` check the result.
+
+Content may be in Thai or English; search both if the first query returns nothing.
+TEXT;
+}
+
+/**
+ * ข้อความเต็มที่ส่งให้ client ตอน initialize
+ * กฎจาก KB ขึ้นก่อน workflow เพราะเป็นสิ่งที่ต้องทำตาม ไม่ใช่แค่วิธีใช้เครื่องมือ
+ *
+ * @param PDO|null $pdo
+ */
+function serverInstructions(?PDO $pdo = null): string
+{
+    $workflow = agentWorkflowText();
+    $rules = $pdo instanceof PDO ? agentRulesFromKb($pdo) : '';
+
+    return $rules === '' ? $workflow : $rules."\n\n---\n\n".$workflow;
+}
