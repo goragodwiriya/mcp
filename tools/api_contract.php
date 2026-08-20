@@ -101,6 +101,19 @@ class ApiContractTools
                 ]
             ],
             [
+                'name' => 'docs_worklist',
+                'description' => 'คิวงานเอกสารที่ต้องไปเขียนเอง — คลาสที่ยังไม่มีไฟล์เอกสาร, ซอร์สที่ยังไม่มี JSDoc, เมธอดที่ขาดคำอธิบายรายตัว และเอกสารที่เก่ากว่าซอร์ส (อ่านอย่างเดียว)',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo'],
+                        'profile' => ['type' => 'string', 'enum' => ['nowjs'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
+                        'limit' => ['type' => 'integer', 'description' => 'จำนวนรายการต่อหมวด (default 15)']
+                    ],
+                    'required' => ['repo_path']
+                ]
+            ],
+            [
                 'name' => 'docs_scaffold',
                 'description' => 'สร้างไฟล์เอกสารของคลาสที่ยังไม่มี จากซอร์สโดยตรง — header JSDoc, signature, คำอธิบายต่อเมธอด, data attribute และ dependency รันซ้ำได้เมื่อโค้ดเปลี่ยน',
                 'inputSchema' => [
@@ -139,6 +152,7 @@ class ApiContractTools
             'php_contract_check' => $this->phpCheck($args),
             'api_surface_sync' => $this->apiSurfaceSync($args),
             'docs_scaffold' => $this->docsScaffold($args),
+            'docs_worklist' => $this->docsWorklist($args),
             default => throw new InvalidArgumentException("Unknown api_contract tool: $name"),
         };
     }
@@ -976,6 +990,134 @@ class ApiContractTools
         if (!$confirm) {
             $out .= "\n💡 ส่ง confirm=true เพื่อเขียนจริง · overwrite=true เพื่อสร้างใหม่ทับของเดิม";
         }
+
+        return $out;
+    }
+
+    /**
+     * คิวงานเอกสารที่คนหรือ AI ต้องไปเขียน
+     *
+     * ตัวแสกนเขียนเอกสารแทนคนไม่ได้ — มันอ่านได้แค่สิ่งที่มีอยู่ในไฟล์
+     * และผลิตได้ภาษาเดียวเท่าที่ซอร์สเขียนไว้ หน้าที่ที่มันทำได้ดีกว่าคือ
+     * ชี้ให้ชัดว่าตรงไหนยังขาด แล้วให้คนหรือ AI ไปเขียนของจริง
+     *
+     * @param array $args
+     */
+    private function docsWorklist(array $args): string
+    {
+        $guard = $this->guardPath($args['repo_path']);
+        if ($guard !== null) {
+            return $guard;
+        }
+
+        $scan = $this->scan($args);
+        if (is_string($scan)) {
+            return $scan;
+        }
+
+        $limit = max(1, (int) ($args['limit'] ?? 15));
+        $known = array_keys($scan['sourceMethods']);
+        $langs = array_keys($scan['docFilesByLang']);
+
+        $noDocs = [];
+        $noJsdoc = [];
+        $partial = [];
+        $stale = [];
+        $totalMethods = 0;
+        $totalMissing = 0;
+
+        foreach ($scan['sourceMethods'] as $class => $src) {
+            $info = $this->describeSource($src['body'], array_diff($known, [$class]));
+            $methods = $info['methods'];
+            $count = count($methods);
+            $undocumented = [];
+            foreach ($methods as $name => $one) {
+                if ($one['desc'] === '') {
+                    $undocumented[] = $name;
+                }
+            }
+            $totalMethods += $count;
+            $totalMissing += count($undocumented);
+
+            $missingLangs = [];
+            foreach ($langs as $lang) {
+                if (!isset($scan['docFilesByLang'][$lang][$class])) {
+                    $missingLangs[] = $lang;
+                }
+            }
+            if (!empty($missingLangs)) {
+                $noDocs[$class] = $missingLangs;
+            } else {
+                // เอกสารเก่ากว่าซอร์ส = โค้ดเปลี่ยนหลังเขียนเอกสารครั้งล่าสุด
+                $srcTime = (int) filemtime($src['path']);
+                foreach ($langs as $lang) {
+                    $docPath = $scan['docFilesByLang'][$lang][$class];
+                    if ((int) filemtime($docPath) < $srcTime) {
+                        $stale[$class][] = $lang;
+                    }
+                }
+            }
+
+            if ($count > 0 && count($undocumented) === $count) {
+                $noJsdoc[$class] = ['path' => $src['path'], 'count' => $count];
+            } elseif (!empty($undocumented)) {
+                $partial[$class] = ['path' => $src['path'], 'names' => $undocumented, 'count' => $count];
+            }
+        }
+
+        uasort($noJsdoc, static fn ($a, $b) => $a['count'] <=> $b['count']);
+        uasort($partial, static fn ($a, $b) => count($a['names']) <=> count($b['names']));
+
+        $pct = $totalMethods > 0 ? round(100 * ($totalMethods - $totalMissing) / $totalMethods) : 100;
+        $out = "🗂️ คิวงานเอกสาร — {$scan['repo']}\n";
+        $out .= 'เมธอดสาธารณะ '.$totalMethods.' · มีคำอธิบายในซอร์ส '.($totalMethods - $totalMissing)." ($pct%)\n\n";
+
+        if (!empty($noDocs)) {
+            $out .= '① ยังไม่มีไฟล์เอกสาร — '.count($noDocs)." คลาส\n";
+            foreach (array_slice($noDocs, 0, $limit, true) as $class => $ls) {
+                $out .= "   $class  ขาด: ".implode(', ', $ls)."\n";
+            }
+            $out .= "\n";
+        }
+
+        if (!empty($noJsdoc)) {
+            $out .= '② ซอร์สไม่มี JSDoc เลย เขียนเพิ่มแล้วเอกสารจะดีขึ้นเอง — '.count($noJsdoc)." คลาส\n";
+            $out .= "   เริ่มจากตัวเล็กก่อน จะได้เห็นผลเร็ว\n";
+            foreach (array_slice($noJsdoc, 0, $limit, true) as $class => $one) {
+                $out .= '   '.str_replace($scan['repo'].'/', '', $one['path']).'  '.$one['count']." เมธอด\n";
+            }
+            if (count($noJsdoc) > $limit) {
+                $out .= '   … และอีก '.(count($noJsdoc) - $limit)."\n";
+            }
+            $out .= "\n";
+        }
+
+        if (!empty($partial)) {
+            $out .= '③ มี JSDoc บางส่วน — '.count($partial)." คลาส\n";
+            foreach (array_slice($partial, 0, $limit, true) as $class => $one) {
+                $names = array_slice($one['names'], 0, 6);
+                $more = count($one['names']) - count($names);
+                $out .= '   '.str_replace($scan['repo'].'/', '', $one['path']).'  ขาด '.count($one['names']).'/'.$one['count'].": ".implode(', ', $names).($more > 0 ? " +$more" : '')."\n";
+            }
+            if (count($partial) > $limit) {
+                $out .= '   … และอีก '.(count($partial) - $limit)."\n";
+            }
+            $out .= "\n";
+        }
+
+        if (!empty($stale)) {
+            $out .= '④ เอกสารเก่ากว่าซอร์ส ควรทบทวน — '.count($stale)." คลาส\n";
+            foreach (array_slice($stale, 0, $limit, true) as $class => $ls) {
+                $out .= "   $class  (".implode(', ', $ls).")\n";
+            }
+            if (count($stale) > $limit) {
+                $out .= '   … และอีก '.(count($stale) - $limit)."\n";
+            }
+            $out .= "\n";
+        }
+
+        $out .= "💡 เขียน JSDoc ลงซอร์สเป็นภาษาอังกฤษ แล้วรัน docs_scaffold ซ้ำ\n";
+        $out .= "   ซอร์สเป็นที่เดียวที่ต้องแก้ เอกสารตามมาเอง";
 
         return $out;
     }
