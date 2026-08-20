@@ -107,7 +107,36 @@ foreach ([
     assert_true_code("tool registered: $toolName", in_array($toolName, $toolNames, true));
 }
 
-echo "\n=== [2] template resolve merges project/global context ===\n";
+echo "\n=== [2a] auto_promote supports MariaDB LIMIT values ===\n";
+$snippetName = 'auto-promote-limit-regression';
+call_tool_code($dispatcher, 'snippet_save', [
+    'name' => $snippetName,
+    'content' => 'return true;',
+    'language' => 'php',
+    'tags' => 'test,auto-promote'
+]);
+$pdo->exec("UPDATE snippets SET usage_count = 5 WHERE name = 'auto-promote-limit-regression'");
+
+$autoPromoteDryRun = call_tool_code($dispatcher, 'auto_promote', [
+    'source' => 'snippet',
+    'threshold' => 5,
+    'dry_run' => true,
+    'max_promote' => 1
+]);
+assert_contains_code('auto_promote dry-run returns candidate', $autoPromoteDryRun, $snippetName);
+
+$autoPromoteResult = call_tool_code($dispatcher, 'auto_promote', [
+    'source' => 'snippet',
+    'threshold' => 5,
+    'max_promote' => 1
+]);
+assert_contains_code('auto_promote promotes candidate', $autoPromoteResult, 'Promoted : 1');
+assert_true_code(
+    'auto_promote creates pattern',
+    (bool) $pdo->query("SELECT id FROM patterns WHERE name = 'snippet_auto_promote_limit_regression'")->fetchColumn()
+);
+
+echo "\n=== [2b] template resolve merges project/global context ===\n";
 call_tool_code($dispatcher, 'global_remember', [
     'key' => 'php_style',
     'value' => 'declare(strict_types=1) in new PHP files',
@@ -145,7 +174,7 @@ call_tool_code($dispatcher, 'knowledge_add', [
     'kind' => 'reference',
     'confidence' => 'source-validated',
     'status' => 'active',
-    'source_type' => 'reference'
+    'source_type' => 'user_note'
 ]);
 call_tool_code($dispatcher, 'knowledge_add', [
     'title' => 'Now.js security manager reference',
@@ -157,7 +186,7 @@ call_tool_code($dispatcher, 'knowledge_add', [
     'kind' => 'reference',
     'confidence' => 'source-validated',
     'status' => 'active',
-    'source_type' => 'reference'
+    'source_type' => 'user_note'
 ]);
 
 $templateSave = call_tool_code($dispatcher, 'code_template_save', [
@@ -234,6 +263,11 @@ $fileContext = call_tool_code($dispatcher, 'file_context_get', [
 ]);
 assert_contains_code('file_context_get returns summary', $fileContext, 'File Context:');
 assert_contains_code('file_context extracts class name', $fileContext, 'CodeGenTools');
+$siblingPath = dirname(realpath(__DIR__.'/../tools')).'/tools-sibling/code_gen.php';
+$blockedFileContext = call_tool_code($dispatcher, 'file_context_get', [
+    'path' => $siblingPath
+]);
+assert_contains_code('file_context rejects sibling path prefix', $blockedFileContext, 'Path ไม่ได้รับอนุญาต');
 
 echo "\n=== [6] evolution tools are reachable via dispatcher ===\n";
 $diff = call_tool_code($dispatcher, 'code_diff', [

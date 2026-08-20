@@ -418,6 +418,27 @@ VALUES (
 				'checklist',
 				'memory,governance,project',
 				410
+		),
+		(
+				'handoff_before_close',
+				'ถ้าใช้ code_*/file_* tools หรือแก้โค้ดผ่าน MCP และงานยังไม่จบ ต้องเรียก handoff_save ก่อนจบ session พร้อม goal, done และ next_steps อย่างน้อย 1 ข้อ',
+				'workflow',
+				'handoff,continuity,workflow',
+				480
+		),
+		(
+				'handoff_bootstrap_first',
+				'session ใหม่ที่ทำงานต่อ: เรียก project_bootstrap หรือ handoff_get ก่อนลงมือ — handoff section จะอยู่ด้านบนของ context packet',
+				'workflow',
+				'handoff,bootstrap,continuity',
+				470
+		),
+		(
+				'project_activate_onboarding',
+				'โปรเจกต์ใหม่: รัน project_activate(repo_path=<absolute-path>, apply=true) ครั้งเดียวเพื่อสร้าง AGENTS.md และ .github/instructions/ อัตโนมัติ — ใช้ได้ทุก editor ที่ต่อ MCP',
+				'workflow',
+				'activate,onboarding,rules,editor-agnostic',
+				460
 		)
 ON DUPLICATE KEY UPDATE
 		value = VALUES(value),

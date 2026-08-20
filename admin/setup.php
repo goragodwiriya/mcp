@@ -283,7 +283,7 @@
         <div class="step-num">5</div>
         <div class="step-body">
           <h4>ตั้ง continuity policy ให้ชัด</h4>
-          <p>ใช้ session digests ใน MCP สำหรับสรุปข้าม session และให้ raw transcript archive อยู่ที่ editor hook ภายนอก MCP ตาม workflow ของทีม</p>
+          <p>ใช้ <strong>handoff_save / handoff_get</strong> สำหรับส่งต่องานข้าม session/editor และใช้ session digests สำหรับสรุป MCP activity อัตโนมัติ — raw transcript archive อยู่ที่ editor hook ภายนอก MCP ตาม workflow ของทีม</p>
           <p style="margin-top:10px">ถ้าจะเปิด AI rewrite ใน UI ให้เพิ่ม `article_ai.profiles` ใน <a href="../config.example.php">config.php</a> โดยเลือก provider ที่ต้องการ เช่น Ollama, Groq, OpenRouter, Gemini หรือ Claude; ถ้าไม่ตั้งค่า ระบบยัง generate บทความแบบ deterministic ได้ตามปกติ</p>
         </div>
       </div>
@@ -302,6 +302,7 @@
           'global' => ['title' => '🌐 Global', 'order' => 30],
           'project' => ['title' => '📁 Projects', 'order' => 40],
           'session' => ['title' => '📘 Sessions', 'order' => 50],
+          'handoff' => ['title' => '🔁 Handoff', 'order' => 55],
           'import' => ['title' => '📥 Import', 'order' => 60],
           'db' => ['title' => '🗄️ Database', 'order' => 70],
           'context' => ['title' => '🎯 Context', 'order' => 80],

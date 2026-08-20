@@ -109,21 +109,24 @@ class EvolutionTools
         $threshold = max(1, (int) ($args['threshold'] ?? self::AUTO_PROMOTE_THRESHOLD));
         $dryRun = (bool) ($args['dry_run'] ?? false);
         $language = trim($args['language'] ?? '');
-        $maxProm = min((int) ($args['max_promote'] ?? 10), 50);
+        // MariaDB does not accept a bound parameter for LIMIT when native
+        // PDO prepares are enabled. Keep the value strictly numeric and
+        // bounded before embedding it in the SQL statement.
+        $maxProm = max(1, min((int) ($args['max_promote'] ?? 10), 50));
 
         $candidates = [];
 
         // ── Snippets ──────────────────────────────────────────────
         if (in_array($source, ['snippet', 'both'], true)) {
             $langCond = $language !== '' ? 'AND language = ?' : '';
-            $langBind = $language !== '' ? [$threshold, $language, $maxProm] : [$threshold, $maxProm];
+            $langBind = $language !== '' ? [$threshold, $language] : [$threshold];
 
             $stmt = $this->pdo->prepare(
                 "SELECT id, name AS title, language, tags, usage_count, content
                  FROM snippets
                  WHERE usage_count >= ? $langCond
                  ORDER BY usage_count DESC
-                 LIMIT ?"
+                 LIMIT $maxProm"
             );
             $stmt->execute($langBind);
             foreach ($stmt->fetchAll() as $r) {
@@ -145,7 +148,7 @@ class EvolutionTools
         // ── Knowledge ─────────────────────────────────────────────
         if (in_array($source, ['knowledge', 'both'], true)) {
             $langCond = $language !== '' ? "AND area = ?" : '';
-            $langBind = $language !== '' ? [$threshold, $language, $maxProm] : [$threshold, $maxProm];
+            $langBind = $language !== '' ? [$threshold, $language] : [$threshold];
 
             $stmt = $this->pdo->prepare(
                 "SELECT id, title, area AS language, tags, usage_count, content,
@@ -154,7 +157,7 @@ class EvolutionTools
                  WHERE usage_count >= ? AND status = 'active'
                  AND kind NOT IN ('pattern') $langCond
                  ORDER BY usage_count DESC
-                 LIMIT ?"
+                 LIMIT $maxProm"
             );
             $stmt->execute($langBind);
             foreach ($stmt->fetchAll() as $r) {

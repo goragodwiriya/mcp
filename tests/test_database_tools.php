@@ -164,13 +164,14 @@ foreach ($dispatcher->listTools() as $definition) {
     $toolDefinitions[$definition['name']] = $definition;
 }
 foreach ([
-    'db_list_tables' => ['profile', 'schema'],
-    'db_describe_table' => ['profile', 'table', 'schema'],
-    'db_query' => ['profile', 'schema', 'query'],
-    'db_explain' => ['profile', 'schema', 'query']
+    'db_list_tables' => ['profile'],
+    'db_describe_table' => ['profile', 'table'],
+    'db_query' => ['profile', 'query'],
+    'db_explain' => ['profile', 'query']
 ] as $toolName => $requiredFields) {
+    // schema ไม่อยู่ใน required — resolveSchema() fallback เป็น profile['dbname'] ได้เมื่อไม่ระบุ
     $required = $toolDefinitions[$toolName]['inputSchema']['required'] ?? [];
-    assert_true("tool metadata requires schema: $toolName", $required === $requiredFields, 'required: '.json_encode($required));
+    assert_true("tool metadata requires: $toolName", $required === $requiredFields, 'required: '.json_encode($required));
 }
 
 echo "\n=== [2] db_list_schemas (all_db) ===\n";

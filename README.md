@@ -84,6 +84,66 @@ php admin/import_framework_refs.php --only=kotchasan --dry-run
 php admin/smoke_test.php
 ```
 
+หรือรัน test suite ทั้งหมด:
+```bash
+php tests/run_all.php
+
+# รันเฉพาะบางไฟล์
+php tests/run_all.php --filter=protocol
+```
+
+### 6. (Optional, MySQL เท่านั้น) เปิด full-text search ภาษาไทย
+
+MySQL default parser ตัดคำตามช่องว่าง ทำให้ `MATCH...AGAINST` ค้นภาษาไทยแทบไม่เจอ
+(ระบบยังหาเจอผ่าน LIKE fallback แต่ไม่มี relevance ranking) ถ้าใช้ MySQL 5.7.6+
+สามารถอัปเกรด index เป็น ngram parser ได้:
+
+```bash
+mysql -u root -p mcp_kb < db/upgrade_fulltext_ngram.sql
+```
+
+**ห้ามรันบน MariaDB** — MariaDB ไม่รองรับ ngram parser
+
+---
+
+## เลือกกลุ่ม tool ที่เปิดใช้งาน (แนะนำ)
+
+server มี tool 72 ตัวใน 14 กลุ่ม การเปิดทั้งหมดจะกิน context ของ AI client
+ทุก session ราว 12k+ tokens — ถ้าใช้งานจริงแนะนำเปิดเฉพาะกลุ่มที่ใช้ ผ่าน `config.php`:
+
+```php
+'tools' => [
+    // null = เปิดทุกกลุ่ม
+    'enabled_groups' => ['knowledge', 'projects', 'global_memory', 'database', 'file_context', 'handoff', 'project_rules'],
+    // หรือปิดเป็นรายกลุ่ม
+    'disabled_groups' => []
+],
+```
+
+กลุ่มที่มี: `snippets`, `knowledge`, `projects`, `global_memory`, `session_digests`,
+`importer`, `database`, `context_rank`, `code_gen`, `patterns`, `file_context`,
+`evolution`, `handoff`, `project_rules`
+
+ตัวอย่างข้างบน (core profile) เหลือ 38 tools และลดขนาด `tools/list` ลงราวครึ่งหนึ่ง
+tool ในกลุ่มที่ปิดจะไม่ถูก list และเรียกใช้ไม่ได้
+
+## พฤติกรรมฝั่ง MCP protocol
+
+- **Server instructions** — ตอน `initialize` server จะส่ง `instructions` สอน AI client
+  ว่าควรเรียก tool ไหนเมื่อไหร่ (activate โปรเจกต์ก่อน, ค้น knowledge ก่อนตอบ,
+  บันทึก handoff ก่อนจบงาน ฯลฯ) โดยไม่ต้องตั้ง system prompt เอง
+- **Tool annotations** — ทุก tool มี `readOnlyHint`/`destructiveHint` เพื่อให้ client
+  ลดการถาม confirm สำหรับ tool อ่านอย่างเดียว และเตือนก่อนใช้ tool ที่ลบข้อมูล/เขียนไฟล์/รันโค้ด
+- **Version negotiation** — รองรับ protocol `2024-11-05`, `2025-03-26`, `2025-06-18`
+  โดย echo เวอร์ชันที่ client ขอถ้ารองรับ
+- **Tool errors** — error ระหว่างรัน tool ตอบเป็น result พร้อม `isError: true`
+  เพื่อให้ AI เห็น error แล้วแก้ parameter เองได้ (เฉพาะ tool ที่ไม่มีอยู่เท่านั้นที่เป็น protocol error)
+- **Schema normalization + arg validation** — ทุก `inputSchema` ที่ส่งใน `tools/list` ถูก normalize
+  ให้เป็นฟอร์แมตเดียวกันเสมอ (`additionalProperties: false`, `required` เป็น array, properties มี `type` ชัดเจน)
+  และก่อน dispatch ไปที่ handler จริง `tools/call` จะถูกตรวจกับ schema นี้ก่อน — unknown field/missing
+  required/type ผิด/enum ผิด รวมเป็น error เดียวพร้อม suggestion (เช่น field สะกดใกล้เคียง) ส่วน type ที่
+  ปลอดภัย (เช่น `"10"` → `10`, `"true"` → `true`) จะถูก coerce ให้อัตโนมัติ ปิดได้ผ่าน `tools.validate_args = false`
+
 ---
 
 ## Connect กับ VSCode

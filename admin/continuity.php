@@ -77,9 +77,12 @@
   <div class="card" style="border-left:3px solid var(--accent);margin-bottom:20px">
     <div class="card-header">How To Use</div>
     <div class="card-body kv-list">
-      <div class="kv-row"><span>เริ่มทุก session</span><strong>project_context / project_bootstrap</strong></div>
-      <div class="kv-row"><span>สรุปข้าม session</span><strong>session_digest_generate / auto digest</strong></div>
+      <div class="kv-row"><span>เริ่มโปรเจกต์ใหม่</span><strong>project_activate repo_path=... apply=true</strong></div>
+      <div class="kv-row"><span>เริ่มทุก session</span><strong>project_bootstrap / handoff_get</strong></div>
+      <div class="kv-row"><span>ส่งต่องานข้าม session</span><strong>handoff_save / handoff_get / handoff_clear</strong></div>
+      <div class="kv-row"><span>สรุปข้าม session (auto)</span><strong>session_digest_generate / auto digest</strong></div>
       <div class="kv-row"><span>ย้อนดู activity</span><strong>project_activity</strong></div>
+      <div class="muted">handoff เก็บใน project_memory.handoff_state — editor-agnostic ผ่าน MCP ทุก client</div>
       <div class="muted">MCP ตัวนี้ไม่รับ transcript เต็มแล้ว; ถ้าต้องมี raw archive ให้เก็บผ่าน hook ของ editor ภายนอกระบบนี้</div>
     </div>
   </div>

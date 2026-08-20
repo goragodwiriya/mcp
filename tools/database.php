@@ -76,7 +76,7 @@ class DatabaseTools
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)']
                     ],
-                    'required' => ['profile', 'schema']
+                    'required' => ['profile']
                 ]
             ],
             [
@@ -91,7 +91,7 @@ class DatabaseTools
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)']
                     ],
-                    'required' => ['profile', 'table', 'schema']
+                    'required' => ['profile', 'table']
                 ]
             ],
             [
@@ -107,7 +107,7 @@ class DatabaseTools
                         'query' => ['type' => 'string', 'description' => 'SQL แบบ read-only เท่านั้น'],
                         'limit' => ['type' => 'integer', 'description' => 'จำนวน rows สูงสุดที่ต้องการ (optional)']
                     ],
-                    'required' => ['profile', 'schema', 'query']
+                    'required' => ['profile', 'query']
                 ]
             ],
             [
@@ -122,7 +122,7 @@ class DatabaseTools
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการใช้เป็น default สำหรับ query (optional)'],
                         'query' => ['type' => 'string', 'description' => 'SELECT query ที่ต้องการ EXPLAIN']
                     ],
-                    'required' => ['profile', 'schema', 'query']
+                    'required' => ['profile', 'query']
                 ]
             ]
         ];

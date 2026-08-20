@@ -41,13 +41,13 @@ class KnowledgeTools
                         'content' => ['type' => 'string', 'description' => 'เนื้อหา'],
                         'source' => ['type' => 'string', 'description' => 'แหล่งที่มา URL หรือ path (optional)'],
                         'tags' => ['type' => 'string', 'description' => 'comma-separated tags (optional)'],
-                        'scope_type' => ['type' => 'string', 'description' => 'framework, project, operations'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations'], 'description' => 'ขอบเขตความรู้ (default project)'],
                         'scope_name' => ['type' => 'string', 'description' => 'เช่น Kotchasan, Now.js, project name'],
                         'area' => ['type' => 'string', 'description' => 'เช่น routing, models, views, css, build, debugging'],
-                        'kind' => ['type' => 'string', 'description' => 'canonical, pattern, reference, runbook, gotcha, article'],
-                        'confidence' => ['type' => 'string', 'description' => 'draft, doc-based, source-validated, runtime-verified'],
-                        'status' => ['type' => 'string', 'description' => 'active, deprecated, superseded'],
-                        'source_type' => ['type' => 'string', 'description' => 'doc, source_code, imported_file, user_note, generated'],
+                        'kind' => ['type' => 'string', 'enum' => ['canonical', 'pattern', 'reference', 'runbook', 'gotcha', 'article'], 'description' => 'ชนิดความรู้ (default reference)'],
+                        'confidence' => ['type' => 'string', 'enum' => ['draft', 'doc-based', 'source-validated', 'runtime-verified'], 'description' => 'ระดับความเชื่อมั่น (default draft)'],
+                        'status' => ['type' => 'string', 'enum' => ['active', 'deprecated', 'superseded'], 'description' => 'สถานะ (default active)'],
+                        'source_type' => ['type' => 'string', 'enum' => ['doc', 'source_code', 'imported_file', 'user_note', 'generated'], 'description' => 'ที่มาของข้อมูล (default user_note)'],
                         'project_name' => ['type' => 'string', 'description' => 'ชื่อโปรเจกต์ (optional)'],
                         'last_verified_at' => ['type' => 'string', 'description' => 'YYYY-MM-DD HH:MM:SS (optional)']
                     ],
@@ -64,13 +64,13 @@ class KnowledgeTools
                         'title' => ['type' => 'string', 'description' => 'หัวข้อใหม่ (optional)'],
                         'content' => ['type' => 'string', 'description' => 'เนื้อหาใหม่ (optional)'],
                         'tags' => ['type' => 'string', 'description' => 'comma-separated tags (optional)'],
-                        'scope_type' => ['type' => 'string'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations']],
                         'scope_name' => ['type' => 'string'],
                         'area' => ['type' => 'string'],
-                        'kind' => ['type' => 'string'],
-                        'confidence' => ['type' => 'string'],
-                        'status' => ['type' => 'string'],
-                        'source_type' => ['type' => 'string'],
+                        'kind' => ['type' => 'string', 'enum' => ['canonical', 'pattern', 'reference', 'runbook', 'gotcha', 'article']],
+                        'confidence' => ['type' => 'string', 'enum' => ['draft', 'doc-based', 'source-validated', 'runtime-verified']],
+                        'status' => ['type' => 'string', 'enum' => ['active', 'deprecated', 'superseded']],
+                        'source_type' => ['type' => 'string', 'enum' => ['doc', 'source_code', 'imported_file', 'user_note', 'generated']],
                         'project_name' => ['type' => 'string'],
                         'last_verified_at' => ['type' => 'string']
                     ],
@@ -98,12 +98,12 @@ class KnowledgeTools
                     'properties' => [
                         'query' => ['type' => 'string', 'description' => 'คำค้นหา'],
                         'limit' => ['type' => 'integer', 'description' => 'จำนวนผลลัพธ์ (default 5)'],
-                        'scope_type' => ['type' => 'string', 'description' => 'framework, project, operations (optional)'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations'], 'description' => 'กรองตามขอบเขต (optional)'],
                         'scope_name' => ['type' => 'string', 'description' => 'เช่น Kotchasan, Now.js, project name (optional)'],
                         'area' => ['type' => 'string', 'description' => 'area filter (optional)'],
-                        'kind' => ['type' => 'string', 'description' => 'kind filter (optional)'],
+                        'kind' => ['type' => 'string', 'enum' => ['canonical', 'pattern', 'reference', 'runbook', 'gotcha', 'article'], 'description' => 'kind filter (optional)'],
                         'project_name' => ['type' => 'string', 'description' => 'ชื่อโปรเจกต์ (optional)'],
-                        'status' => ['type' => 'string', 'description' => 'default active']
+                        'status' => ['type' => 'string', 'enum' => ['active', 'deprecated', 'superseded', 'all'], 'description' => 'default active']
                     ],
                     'required' => ['query']
                 ]
@@ -114,10 +114,10 @@ class KnowledgeTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'scope_type' => ['type' => 'string', 'description' => 'framework, project, operations (optional)'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations'], 'description' => 'กรองตามขอบเขต (optional)'],
                         'scope_name' => ['type' => 'string', 'description' => 'เช่น Kotchasan, Now.js, project name (optional)'],
                         'project_name' => ['type' => 'string', 'description' => 'ชื่อโปรเจกต์ (optional)'],
-                        'status' => ['type' => 'string', 'description' => 'default active, use all for all statuses']
+                        'status' => ['type' => 'string', 'enum' => ['active', 'deprecated', 'superseded', 'all'], 'description' => 'default active, use all for all statuses']
                     ]
                 ]
             ],
@@ -129,12 +129,12 @@ class KnowledgeTools
                     'properties' => [
                         'limit' => ['type' => 'integer', 'description' => 'จำนวนผลลัพธ์ (default 20)'],
                         'tags' => ['type' => 'string', 'description' => 'กรองตาม tag (optional)'],
-                        'scope_type' => ['type' => 'string', 'description' => 'framework, project, operations (optional)'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations'], 'description' => 'กรองตามขอบเขต (optional)'],
                         'scope_name' => ['type' => 'string', 'description' => 'เช่น Kotchasan, Now.js, project name (optional)'],
                         'area' => ['type' => 'string', 'description' => 'area filter (optional)'],
-                        'kind' => ['type' => 'string', 'description' => 'kind filter (optional)'],
+                        'kind' => ['type' => 'string', 'enum' => ['canonical', 'pattern', 'reference', 'runbook', 'gotcha', 'article'], 'description' => 'kind filter (optional)'],
                         'project_name' => ['type' => 'string', 'description' => 'ชื่อโปรเจกต์ (optional)'],
-                        'status' => ['type' => 'string', 'description' => 'default active']
+                        'status' => ['type' => 'string', 'enum' => ['active', 'deprecated', 'superseded', 'all'], 'description' => 'default active']
                     ]
                 ]
             ],
@@ -196,7 +196,7 @@ class KnowledgeTools
                     'properties' => [
                         'topic' => ['type' => 'string', 'description' => 'topic หลักที่ต้องการสังเคราะห์ (optional ถ้ามี tag)'],
                         'tag' => ['type' => 'string', 'description' => 'tag หลักที่ต้องการดึงความรู้ (optional ถ้ามี topic)'],
-                        'scope_type' => ['type' => 'string', 'description' => 'framework, project, operations (optional)'],
+                        'scope_type' => ['type' => 'string', 'enum' => ['framework', 'project', 'operations'], 'description' => 'กรองตามขอบเขต (optional)'],
                         'scope_name' => ['type' => 'string', 'description' => 'scope_name (optional)'],
                         'project_name' => ['type' => 'string', 'description' => 'project_name (optional)'],
                         'limit' => ['type' => 'integer', 'description' => 'จำนวน seed nodes (default 6, max 12)'],

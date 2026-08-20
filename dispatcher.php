@@ -5,6 +5,9 @@
 
 declare (strict_types = 1);
 
+// Shared utility (ไม่ใช่ tool group) — normalize inputSchema + validate/coerce args ก่อน dispatch
+require_once __DIR__.'/tools/schema_guard.php';
+
 require_once __DIR__.'/tools/snippets.php';
 require_once __DIR__.'/tools/knowledge.php';
 require_once __DIR__.'/tools/projects.php';
@@ -17,24 +20,64 @@ require_once __DIR__.'/tools/code_gen.php';
 require_once __DIR__.'/tools/patterns.php';
 require_once __DIR__.'/tools/file_context.php';
 require_once __DIR__.'/tools/evolution.php';
+require_once __DIR__.'/tools/handoff.php';
+require_once __DIR__.'/tools/project_rules.php';
+
+/**
+ * เรียก tool ที่ไม่มีอยู่ (หรือถูกปิดผ่าน config) — server ตอบเป็น protocol error
+ * ต่างจาก error ระหว่างรัน tool ซึ่งตอบเป็น result + isError
+ */
+class UnknownToolException extends InvalidArgumentException
+{
+}
 
 class Dispatcher
 {
-    private PDO $pdo;
     private array $config;
 
-    private SnippetTools $snippets;
-    private KnowledgeTools $knowledge;
-    private ProjectTools $projects;
-    private GlobalMemoryTools $globalMemory;
-    private SessionDigestTools $sessionDigests;
-    private ImporterTools $importer;
-    private DatabaseTools $database;
-    private ContextRankTools $contextRank;
-    private CodeGenTools $codeGen;
-    private PatternTools $patterns2;
-    private FileContextTools $fileContext;
-    private EvolutionTools $evolution;
+    /** @var array<string, object> group name => handler instance */
+    private array $handlers;
+
+    /** @var array<int, array> tool definitions (annotated) ของกลุ่มที่เปิดใช้งาน */
+    private array $toolDefinitions = [];
+
+    /** @var array<string, string> tool name => group name */
+    private array $toolIndex = [];
+
+    /** @var array<string, array> tool name => normalized inputSchema (ดู ToolSchemaNormalizer) */
+    private array $toolSchemas = [];
+
+    /** เปิด/ปิดการ validate args ก่อน dispatch (config['tools']['validate_args'], default true) */
+    private bool $validateArgs;
+
+    /**
+     * Tools ที่อ่านอย่างเดียว ไม่แก้ไขข้อมูลใด ๆ
+     */
+    private const READ_ONLY_TOOLS = [
+        'snippet_get', 'snippet_list', 'snippet_search',
+        'knowledge_get', 'knowledge_list', 'knowledge_search',
+        'knowledge_related', 'knowledge_report',
+        'project_list', 'project_context', 'project_activity',
+        'project_recall', 'project_bootstrap',
+        'global_recall', 'global_list', 'global_search',
+        'session_digest_get', 'session_digest_list',
+        'db_query', 'db_explain', 'db_list_profiles',
+        'db_list_schemas', 'db_list_tables', 'db_describe_table',
+        'context_rank', 'context_rank_explain', 'context_top',
+        'code_plan', 'code_validate', 'security_scan', 'cross_project_insight',
+        'file_context_get', 'file_context_search', 'file_context_summary',
+        'evolution_report', 'code_diff',
+        'handoff_get', 'handoff_status'
+    ];
+
+    /**
+     * Tools ที่ลบข้อมูล เขียนไฟล์ลง repo หรือรันโค้ด — client ควรขอ confirm
+     */
+    private const DESTRUCTIVE_TOOLS = [
+        'snippet_delete', 'knowledge_delete', 'knowledge_delete_source',
+        'pattern_delete', 'global_forget', 'project_forget',
+        'handoff_clear', 'code_diff_apply', 'run_code', 'project_activate'
+    ];
 
     /**
      * @param PDO $pdo
@@ -42,69 +85,107 @@ class Dispatcher
      */
     public function __construct(PDO $pdo, array $config)
     {
-        $this->pdo = $pdo;
         $this->config = $config;
-        $this->snippets = new SnippetTools($pdo);
-        $this->knowledge = new KnowledgeTools($pdo, $config);
-        $this->projects = new ProjectTools($pdo);
-        $this->globalMemory = new GlobalMemoryTools($pdo);
-        $this->sessionDigests = new SessionDigestTools($pdo, $config);
-        $this->importer = new ImporterTools($pdo, $config);
-        $this->database = new DatabaseTools($config);
-        $this->contextRank = new ContextRankTools($pdo);
-        $this->codeGen = new CodeGenTools($pdo, $config);
-        $this->patterns2 = new PatternTools($pdo);
-        $this->fileContext = new FileContextTools($pdo, $config);
-        $this->evolution = new EvolutionTools($pdo);
+        $this->validateArgs = ($config['tools']['validate_args'] ?? true) !== false;
+
+        $this->handlers = [
+            'snippets' => new SnippetTools($pdo),
+            'knowledge' => new KnowledgeTools($pdo, $config),
+            'projects' => new ProjectTools($pdo),
+            'global_memory' => new GlobalMemoryTools($pdo),
+            'session_digests' => new SessionDigestTools($pdo, $config),
+            'importer' => new ImporterTools($pdo, $config),
+            'database' => new DatabaseTools($config),
+            'context_rank' => new ContextRankTools($pdo),
+            'code_gen' => new CodeGenTools($pdo, $config),
+            'patterns' => new PatternTools($pdo),
+            'file_context' => new FileContextTools($pdo, $config),
+            'evolution' => new EvolutionTools($pdo),
+            'handoff' => new HandoffTools($pdo),
+            'project_rules' => new ProjectRulesTools($pdo, $config)
+        ];
+
+        $this->buildToolIndex();
     }
 
-    /** คืนรายการ tools ทั้งหมดตาม MCP spec */
+    /**
+     * สร้าง index ของ tool ทุกตัวจาก getToolDefinitions() ของแต่ละ handler
+     * กลุ่มที่ถูกปิดผ่าน config['tools'] จะไม่ถูก list และเรียกใช้ไม่ได้
+     */
+    private function buildToolIndex(): void
+    {
+        $toolsConfig = $this->config['tools'] ?? [];
+        $enabledGroups = $toolsConfig['enabled_groups'] ?? null;
+        $disabledGroups = $toolsConfig['disabled_groups'] ?? [];
+
+        foreach ($this->handlers as $group => $handler) {
+            if (is_array($enabledGroups) && !in_array($group, $enabledGroups, true)) {
+                continue;
+            }
+            if (in_array($group, $disabledGroups, true)) {
+                continue;
+            }
+            foreach ($handler->getToolDefinitions() as $definition) {
+                $name = $definition['name'];
+                if (isset($definition['inputSchema']) && is_array($definition['inputSchema'])) {
+                    $definition['inputSchema'] = ToolSchemaNormalizer::normalize($definition['inputSchema']);
+                    $this->toolSchemas[$name] = $definition['inputSchema'];
+                }
+                $definition['annotations'] = $this->buildAnnotations($name, $definition);
+                $this->toolDefinitions[] = $definition;
+                $this->toolIndex[$name] = $group;
+            }
+        }
+    }
+
+    /**
+     * MCP tool annotations — ช่วยให้ client ลดการถาม confirm สำหรับ tool ที่อ่านอย่างเดียว
+     * และเตือนก่อนใช้ tool ที่ลบข้อมูล/เขียนไฟล์/รันโค้ด
+     */
+    private function buildAnnotations(string $name, array $definition): array
+    {
+        $readOnly = in_array($name, self::READ_ONLY_TOOLS, true);
+        $annotations = array_merge(
+            [
+                'readOnlyHint' => $readOnly,
+                'openWorldHint' => false
+            ],
+            $definition['annotations'] ?? []
+        );
+        if (!$readOnly) {
+            $annotations['destructiveHint'] = $annotations['destructiveHint'] ?? in_array($name, self::DESTRUCTIVE_TOOLS, true);
+        }
+        return $annotations;
+    }
+
+    /** คืนรายการ tools ทั้งหมดตาม MCP spec (เฉพาะกลุ่มที่เปิดใช้งาน) */
     public function listTools(): array
     {
-        return array_merge(
-            $this->snippets->getToolDefinitions(),
-            $this->knowledge->getToolDefinitions(),
-            $this->projects->getToolDefinitions(),
-            $this->globalMemory->getToolDefinitions(),
-            $this->sessionDigests->getToolDefinitions(),
-            $this->importer->getToolDefinitions(),
-            $this->database->getToolDefinitions(),
-            $this->contextRank->getToolDefinitions(),
-            $this->codeGen->getToolDefinitions(),
-            $this->patterns2->getToolDefinitions(),
-            $this->fileContext->getToolDefinitions(),
-            $this->evolution->getToolDefinitions()
-        );
+        return $this->toolDefinitions;
+    }
+
+    /** คืนรายชื่อกลุ่ม tool ทั้งหมดที่รองรับ */
+    public function listGroups(): array
+    {
+        return array_keys($this->handlers);
     }
 
     /** Route tool call ไปยัง handler ที่ถูกต้อง */
     public function callTool(string $name, array $args): array
     {
-        $evolutionTools = ['auto_promote', 'evolution_report', 'code_diff', 'code_diff_apply'];
-        $codeToolAliases = ['run_code', 'error_learn', 'security_scan', 'cross_project_insight'];
-
-        if (in_array($name, $evolutionTools, true)) {
-            $result = $this->evolution->handle($name, $args);
-        } elseif (in_array($name, $codeToolAliases, true)) {
-            $result = $this->codeGen->handle($name, $args);
-        } else {
-            $prefix = explode('_', $name)[0];
-
-            $result = match ($prefix) {
-                'snippet' => $this->snippets->handle($name, $args),
-                'knowledge' => $this->knowledge->handle($name, $args),
-                'project' => $this->projects->handle($name, $args),
-                'global' => $this->globalMemory->handle($name, $args),
-                'session' => $this->sessionDigests->handle($name, $args),
-                'import' => $this->importer->handle($name, $args),
-                'db' => $this->database->handle($name, $args),
-                'context' => $this->contextRank->handle($name, $args),
-                'code' => $this->codeGen->handle($name, $args),
-                'pattern' => $this->patterns2->handle($name, $args),
-                'file' => $this->fileContext->handle($name, $args),
-                default => throw new InvalidArgumentException("Unknown tool: $name"),
-            };
+        $group = $this->toolIndex[$name] ?? null;
+        if ($group === null) {
+            throw new UnknownToolException("Unknown tool: $name");
         }
+
+        if ($this->validateArgs && isset($this->toolSchemas[$name])) {
+            // ตรวจ/coerce args กับ inputSchema ก่อนถึง handler — ผิด schema จะ throw
+            // ToolValidationException (ไม่ใช่ UnknownToolException) ทำให้ server.php
+            // ตอบเป็น tool result isError=true พร้อมรายละเอียดให้ agent แก้เองได้
+            $args = ToolArgsValidator::validate($name, $this->toolSchemas[$name], $args);
+        }
+
+        $result = $this->handlers[$group]->handle($name, $args);
 
         // MCP content format
         return [

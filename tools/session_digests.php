@@ -5,6 +5,8 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/handoff.php';
+
 class SessionDigestTools
 {
     private array $tableExistsCache = [];
@@ -136,7 +138,17 @@ class SessionDigestTools
         }
 
         if (count($records) === 1) {
-            return $this->formatDigestRecord($records[0], true);
+            $out = $this->formatDigestRecord($records[0], true);
+            $warning = HandoffTools::sessionHandoffWarning(
+                $this->pdo,
+                (string) $records[0]['session_id'],
+                (string) ($records[0]['primary_project'] ?? '')
+            );
+            if ($warning !== null) {
+                $out .= "\n\n".$warning;
+            }
+
+            return $out;
         }
 
         $out = "📘 Session digests ที่สร้างใหม่:\n\n";
@@ -464,8 +476,37 @@ class SessionDigestTools
             'db_query' => self::summarizeDbAction('query', $params),
             'db_explain' => self::summarizeDbAction('explain', $params),
             'session_digest_generate' => 'generated session digest',
+            'handoff_save' => self::summarizeHandoffAction($params),
             default => null,
         };
+    }
+
+    /**
+     * @param array $params
+     */
+    private static function summarizeHandoffAction(array $params): ?string
+    {
+        $project = trim((string) ($params['project'] ?? ''));
+        if ($project === '') {
+            return 'saved handoff';
+        }
+
+        $steps = $params['next_steps'] ?? [];
+        if (is_string($steps) && trim($steps) !== '') {
+            $preview = mb_substr(trim($steps), 0, 60);
+        } elseif (is_array($steps) && !empty($steps)) {
+            $preview = mb_substr(trim((string) $steps[0]), 0, 60);
+        } elseif (!empty($params['goal'])) {
+            $preview = mb_substr(trim((string) $params['goal']), 0, 60);
+        } else {
+            $preview = 'updated';
+        }
+
+        if (mb_strlen($preview) >= 60) {
+            $preview .= '…';
+        }
+
+        return "saved handoff for $project: $preview";
     }
 
     /**

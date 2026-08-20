@@ -14,6 +14,22 @@ return [
         'charset' => 'utf8mb4'
     ],
 
+    // เลือกกลุ่ม tool ที่จะเปิดให้ MCP client เห็น — ยิ่งเปิดน้อย ยิ่งประหยัด context
+    // ต่อ session และ AI เลือก tool ได้แม่นขึ้น
+    // กลุ่มที่มี: snippets, knowledge, projects, global_memory, session_digests,
+    //            importer, database, context_rank, code_gen, patterns,
+    //            file_context, evolution, handoff, project_rules
+    'tools' => [
+        // null = เปิดทุกกลุ่ม; หรือระบุเฉพาะที่ใช้ เช่น
+        // ['knowledge', 'projects', 'global_memory', 'database', 'file_context', 'handoff', 'project_rules']
+        'enabled_groups' => null,
+        // ปิดเป็นรายกลุ่ม (ใช้ร่วมกับ enabled_groups = null ได้) เช่น ['evolution', 'importer']
+        'disabled_groups' => [],
+        // ตรวจ/coerce arguments ของ tools/call กับ inputSchema ที่ normalize แล้วก่อนถึง handler
+        // (unknown field, missing required, type ผิด, enum ผิด) — false = ปิดชั้นนี้
+        'validate_args' => true
+    ],
+
     // Database tools (read-only) สำหรับให้ AI อ่าน schema/ข้อมูลจากฐานอื่น
     // แนะนำให้ใช้ user ที่เป็น read-only เท่านั้น
     'db_tools' => [

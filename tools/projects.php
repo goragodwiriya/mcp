@@ -5,6 +5,8 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/handoff.php';
+
 class ProjectTools
 {
     private array $tableExistsCache = [];
@@ -228,6 +230,11 @@ class ProjectTools
 
         $sections = [];
 
+        $handoffSection = HandoffTools::formatContextSection($this->pdo, $project);
+        if ($handoffSection !== null) {
+            $sections[] = $handoffSection;
+        }
+
         $globalRows = $this->fetchGlobalRows(10);
         if (!empty($globalRows)) {
             $sections[] = $this->formatGlobalSection('Global standards', $globalRows);
@@ -235,7 +242,7 @@ class ProjectTools
             $sections[] = "Global standards\n  • global_memory table ยังไม่พร้อม — รัน db/schema.sql เพื่อสร้างฐานข้อมูลชุดเดียวของโปรเจ็ค";
         }
 
-        $projectMemory = $this->fetchProjectMemoryRows($project);
+        $projectMemory = $this->filterProjectMemoryRowsForContext($this->fetchProjectMemoryRows($project));
         if (!empty($projectMemory)) {
             $sections[] = $this->formatProjectMemorySection("Project memory: '$project'", $projectMemory);
         }
@@ -323,6 +330,11 @@ class ProjectTools
         $activityLimit = $this->normalizeLimit($args['activity_limit'] ?? 4, 4, 10);
 
         $sections = [];
+
+        $handoffSection = HandoffTools::formatContextSection($this->pdo, $project);
+        if ($handoffSection !== null) {
+            $sections[] = $handoffSection;
+        }
 
         $globalRows = $this->fetchGlobalRows(6);
         if (!empty($globalRows)) {
@@ -455,7 +467,7 @@ class ProjectTools
             fn(array $row): bool => !$this->isDigestProjectMemoryRow(
                 (string) ($row['key_name'] ?? ''),
                 $row['value'] ?? null
-            )
+            ) && !HandoffTools::isHandoffMemoryKey((string) ($row['key_name'] ?? ''))
         ));
     }
 
