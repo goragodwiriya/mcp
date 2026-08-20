@@ -276,10 +276,25 @@ class ApiContractTools
 
         foreach ($docs as $doc) {
             $text = (string) file_get_contents($doc);
-            if (!preg_match_all('/\b([A-Z]\w+)::(\w+)\s*\(/', $text, $m, PREG_SET_ORDER)) {
+            // จับ namespace นำหน้าด้วย เพื่อแยกคลาสของแอปออกจากคลาสเฟรมเวิร์ก
+            if (!preg_match_all('/((?:\\\\?\w+\\\\)*)([A-Z]\w+)::(\w+)\s*\(/', $text, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
                 continue;
             }
-            foreach ($m as [$_, $cls, $method]) {
+            foreach ($m as $hit) {
+                $ns = $hit[1][0];
+                $cls = $hit[2][0];
+                $method = $hit[3][0];
+
+                // มี namespace ที่ไม่ใช่ Kotchasan = คลาสของแอป ไม่ใช่ของเฟรมเวิร์ก
+                $nsTrim = trim($ns, '\\');
+                if ($nsTrim !== '' && !str_starts_with($nsTrim, 'Kotchasan')) {
+                    continue;
+                }
+
+                // บรรทัดที่เอกสารบอกเองว่าไม่มี — เป็นตัวอย่างสอนว่าอย่าใช้ ไม่ใช่ความผิด
+                if ($this->isCounterExample($text, $hit[0][1])) {
+                    continue;
+                }
                 if (!isset($classes[$cls])) {
                     $unknownClass[$cls] = ($unknownClass[$cls] ?? 0) + 1;
                     continue;
@@ -431,6 +446,31 @@ class ApiContractTools
         }
 
         return [array_values(array_unique($out))];
+    }
+
+    /**
+     * บรรทัดนั้นเป็นตัวอย่าง "อย่าใช้" หรือไม่
+     * เอกสารหลายที่ยกของที่ไม่มีขึ้นมาเพื่อเตือน การนับเป็นความผิดทำให้รายงานมีขยะ
+     *
+     * @param string $text
+     * @param int $offset
+     */
+    private function isCounterExample(string $text, int $offset): bool
+    {
+        $head = strrpos(substr($text, 0, $offset), "\n");
+        $start = $head === false ? 0 : $head + 1;
+        $tail = strpos($text, "\n", $offset);
+        $line = substr($text, $start, ($tail === false ? strlen($text) : $tail) - $start);
+
+        // จงใจไม่ใส่คำว่า "ไม่มี" เดี่ยว ๆ — มันกว้างเกินไปจนกลบความผิดจริงที่บรรทัดข้าง ๆ
+        // อธิบายว่าอะไรไม่มี ต้องเป็นสัญญาณที่ตั้งใจบอกว่า "อย่าใช้ตัวนี้" เท่านั้น
+        foreach (["\u{274C}", 'ไม่รองรับ', 'อย่าใช้', 'ห้ามใช้', 'does not exist', 'no such method', 'deprecated'] as $marker) {
+            if (mb_stripos($line, $marker) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -224,6 +224,8 @@ file_put_contents($php.'/docs/guide.md', <<<'MD'
 - `Base::neverExisted()` ไม่มีที่ไหนเลย
 - `Base::hidden()` เป็น protected ไม่ใช่ API สาธารณะ
 - `Base::renderThing()` ชื่อตรงกับ Widget อาจเรียกชื่อคลาสผิด ยังไม่ควรลบ
+- `V1\Users\Base::neverExisted()` มี namespace ของแอป ไม่ใช่คลาสเฟรมเวิร์ก ต้องข้าม
+- `Base::alsoNeverExisted()` ❌ ไม่มีเมธอดนี้ — เป็นตัวอย่างสอนว่าอย่าใช้ ต้องข้าม
 MD);
 
 $php_report = $tools->handle('php_contract_check', [
@@ -240,6 +242,9 @@ check('PHP: ไม่จับคำว่า class ในคอมเมนต�
     str_contains($php_report, 'ซอร์ส 3 คลาส'));
 check('PHP: เมธอดชื่อซ้ำที่คลาสอื่น ต้องไม่ถูกจัดว่าไม่มีจริง',
     str_contains($php_report, 'Base::renderThing()') && str_contains($php_report, 'มีที่: Widget'));
+check('PHP: ข้ามคลาสที่มี namespace ของแอป', !str_contains($php_report, 'Base::neverExisted()  ×2'));
+check('PHP: ข้ามบรรทัดที่เอกสารบอกเองว่าไม่มี',
+    !str_contains($php_report, 'Base::alsoNeverExisted()'));
 
 // ─── cleanup ────────────────────────────────────────────────────────────────
 
