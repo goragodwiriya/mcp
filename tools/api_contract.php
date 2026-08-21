@@ -790,6 +790,11 @@ class ApiContractTools
                     $desc = implode(' ', $parts);
                 }
                 $args = trim(preg_replace('/\s+/', ' ', $one['args']));
+                // ชื่อเดียวกันโผล่ได้หลายที่ เช่น local.get กับ session.get
+                // ตัวที่มีคำอธิบายต้องชนะ มิฉะนั้นตัวท้ายสุดที่ไม่มี doc จะไปทับตัวที่มี
+                if (isset($methods[$name]) && $methods[$name]['desc'] !== '' && $desc === '') {
+                    continue;
+                }
                 $methods[$name] = [
                     'signature' => trim(($one['static'] ?? '').($one['async'] ?? '')).($one['static'] || $one['async'] ? ' ' : '').$name.'('.$args.')',
                     'desc' => $desc
