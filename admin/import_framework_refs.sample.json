@@ -1,7 +1,7 @@
 {
   "jobs": [
     {
-      "path": "/mnt/Server/htdocs/Kotchasan.docs/docs",
+      "path": "/mnt/Server/htdocs/now.js/Kotchasan.docs/docs",
       "pattern": "*.md",
       "recursive": true,
       "scope_type": "framework",
@@ -13,7 +13,7 @@
       "tags": "kotchasan,docs,reference"
     },
     {
-      "path": "/mnt/Server/htdocs/nowjs-gcms/Now",
+      "path": "/mnt/Server/htdocs/now.js/adminframework/Now/js",
       "pattern": "*.js",
       "recursive": true,
       "scope_type": "framework",
@@ -25,7 +25,7 @@
       "tags": "nowjs,source,reference"
     },
     {
-      "path": "/mnt/Server/htdocs/nowjs-gcms/docs/en",
+      "path": "/mnt/Server/htdocs/now.js/Now.docs/docs/en",
       "pattern": "*.md",
       "recursive": true,
       "scope_type": "framework",

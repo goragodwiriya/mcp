@@ -326,73 +326,73 @@ function getFrameworkImportJobs(): array
 {
     $kotchasanSourceJobs = [
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Controller.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Controller.php',
             'area' => 'controller',
             'tags' => 'kotchasan,source,core,controller,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Model.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Model.php',
             'area' => 'model',
             'tags' => 'kotchasan,source,core,model,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/View.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/View.php',
             'area' => 'view',
             'tags' => 'kotchasan,source,core,view,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Router.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Router.php',
             'area' => 'routing',
             'tags' => 'kotchasan,source,core,routing,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Input.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Input.php',
             'area' => 'validation',
             'tags' => 'kotchasan,source,core,input,validation,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Validator.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Validator.php',
             'area' => 'validation',
             'tags' => 'kotchasan,source,core,validator,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/DB.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/DB.php',
             'area' => 'query',
             'tags' => 'kotchasan,source,core,db,query,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Database.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Database.php',
             'area' => 'query',
             'tags' => 'kotchasan,source,core,database,query,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Template.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Template.php',
             'area' => 'view',
             'tags' => 'kotchasan,source,core,template,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Session.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Session.php',
             'area' => 'authentication',
             'tags' => 'kotchasan,source,core,session,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Login.php',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Login.php',
             'area' => 'authentication',
             'tags' => 'kotchasan,source,core,login,reference',
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/Http',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/Http',
             'area' => 'controller',
             'pattern' => '*.php',
             'recursive' => true,
@@ -400,7 +400,7 @@ function getFrameworkImportJobs(): array
             'profiles' => ['kotchasan-core', 'kotchasan']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Kotchasan/QueryBuilder',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Kotchasan/QueryBuilder',
             'area' => 'query',
             'pattern' => '*.php',
             'recursive' => true,
@@ -411,7 +411,7 @@ function getFrameworkImportJobs(): array
 
     $jobs = [
         [
-            'path' => '/mnt/Server/htdocs/Kotchasan.docs/docs',
+            'path' => '/mnt/Server/htdocs/now.js/Kotchasan.docs/docs',
             'pattern' => '*.md',
             'recursive' => true,
             'scope_type' => 'framework',
@@ -423,8 +423,22 @@ function getFrameworkImportJobs(): array
             'tags' => 'kotchasan,docs,reference',
             'profiles' => ['kotchasan-docs', 'kotchasan']
         ],
+        // ซอร์สของ Now.js = Now/Now.js + Now/js/ ของ adminframework (Now/dist เป็นผล build ไม่ import)
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/Now',
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Now/Now.js',
+            'pattern' => '*.js',
+            'recursive' => false,
+            'scope_type' => 'framework',
+            'scope_name' => 'Now.js',
+            'area' => 'component',
+            'kind' => 'reference',
+            'confidence' => 'source-validated',
+            'source_type' => 'source_code',
+            'tags' => 'nowjs,source,reference',
+            'profiles' => ['nowjs-source', 'nowjs']
+        ],
+        [
+            'path' => '/mnt/Server/htdocs/now.js/adminframework/Now/js',
             'pattern' => '*.js',
             'recursive' => true,
             'scope_type' => 'framework',
@@ -437,7 +451,7 @@ function getFrameworkImportJobs(): array
             'profiles' => ['nowjs-source', 'nowjs']
         ],
         [
-            'path' => '/mnt/Server/htdocs/nowjs-gcms/docs/en',
+            'path' => '/mnt/Server/htdocs/now.js/Now.docs/docs/en',
             'pattern' => '*.md',
             'recursive' => true,
             'scope_type' => 'framework',

@@ -43,7 +43,7 @@ class ApiContractTools
     public function getToolDefinitions(): array
     {
         $shared = [
-            'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/nowjs'],
+            'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/now.js'],
             'profile' => ['type' => 'string', 'enum' => ['nowjs', 'kotchasan'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
             'source_dir' => ['type' => 'string', 'description' => 'override โฟลเดอร์ซอร์ส (optional)'],
             'docs_dirs' => ['type' => 'string', 'description' => 'override โฟลเดอร์เอกสาร คั่นด้วย comma (optional)']
@@ -93,7 +93,7 @@ class ApiContractTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/nowjs'],
+                        'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/now.js'],
                         'profile' => ['type' => 'string', 'enum' => ['nowjs'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
                         'confirm' => ['type' => 'boolean', 'description' => 'ต้องเป็น true จึงจะเขียนจริง มิฉะนั้นเป็น dry run']
                     ],
