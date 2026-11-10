@@ -213,9 +213,10 @@ class ImporterTools
      */
     private function storeContent(string $source, string $title, string $content, ?string $tags, array $meta): string
     {
-        // ลบ chunks เดิมที่มี source นี้อยู่แล้ว (re-import = update)
-        $del = $this->pdo->prepare('DELETE FROM knowledge WHERE source = ?');
-        $del->execute([$source]);
+        // ลบ chunks เดิมที่ importer สร้างจาก source นี้ (re-import = update)
+        // เฉพาะแถวที่ title เป็นชื่อไฟล์ — บันทึกที่คนเขียนแล้วตั้ง source เป็นไฟล์เดียวกันต้องไม่หาย
+        $del = $this->pdo->prepare('DELETE FROM knowledge WHERE source = ? AND (title = ? OR title LIKE ?)');
+        $del->execute([$source, $title, addcslashes($title, '%_\\').' (ส่วนที่ %']);
         $deleted = $del->rowCount();
 
         $chunks = $this->splitIntoChunks($content);

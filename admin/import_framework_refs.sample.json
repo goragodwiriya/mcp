@@ -25,7 +25,7 @@
       "tags": "nowjs,source,reference"
     },
     {
-      "path": "/mnt/Server/htdocs/now.js/Now.docs/docs/en",
+      "path": "/mnt/Server/htdocs/now.js/Now.docs/docs",
       "pattern": "*.md",
       "recursive": true,
       "scope_type": "framework",

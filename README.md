@@ -493,8 +493,9 @@ canonical, pattern, runbook และ gotcha knowledge ใช้ `dedup_key` เ
 
 runner นี้จะ **refresh ต่อ source path** ก่อน import ทุกครั้ง เพื่อให้รันซ้ำได้แบบ idempotent:
 
-- ถ้าเป็นไฟล์เดี่ยว จะลบ knowledge เดิมที่ `source` ตรงกับ path นั้นก่อน
-- ถ้าเป็นโฟลเดอร์ จะสแกนไฟล์ตาม `pattern` และ `recursive` ของ job แล้วลบ knowledge เดิมของ source เหล่านั้นก่อน import ใหม่
+- ถ้าเป็นไฟล์เดี่ยว จะลบ knowledge เดิมที่ importer สร้างจาก path นั้นก่อน
+- ถ้าเป็นโฟลเดอร์ จะสแกนไฟล์ตาม `pattern` และ `recursive` ของ job แล้วลบ knowledge เดิมที่ importer สร้างจาก source เหล่านั้นก่อน import ใหม่
+- "ที่ importer สร้าง" = แถวที่ title เป็นชื่อไฟล์ หรือ "ชื่อไฟล์ (ส่วนที่ i/n)" — บันทึกที่เขียนเองแล้วตั้ง `source` เป็นไฟล์เดียวกันจะไม่ถูกลบ
 
 รองรับ CLI flags สำหรับคุมงาน import:
 

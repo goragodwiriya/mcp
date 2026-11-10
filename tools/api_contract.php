@@ -95,6 +95,8 @@ class ApiContractTools
                     'properties' => [
                         'repo_path' => ['type' => 'string', 'description' => 'absolute path ของ repo เช่น /mnt/Server/htdocs/now.js'],
                         'profile' => ['type' => 'string', 'enum' => ['nowjs'], 'description' => 'โปรไฟล์ stack (default nowjs)'],
+                        'source_dir' => $shared['source_dir'],
+                        'docs_dirs' => $shared['docs_dirs'],
                         'confirm' => ['type' => 'boolean', 'description' => 'ต้องเป็น true จึงจะเขียนจริง มิฉะนั้นเป็น dry run']
                     ],
                     'required' => ['repo_path']

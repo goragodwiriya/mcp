@@ -105,8 +105,11 @@ function deleteByJobSource(PDO $pdo, array $job): int
         return 0;
     }
 
+    // ลบเฉพาะแถวที่ importer สร้าง (title = ชื่อไฟล์ หรือ "ชื่อไฟล์ (ส่วนที่ i/n)")
+    // บันทึกที่คนเขียนแล้วตั้ง source เป็นไฟล์ในชุดนี้ต้องไม่หาย
     $placeholders = implode(', ', array_fill(0, count($sources), '?'));
-    $stmt = $pdo->prepare("DELETE FROM knowledge WHERE source IN ($placeholders)");
+    $stmt = $pdo->prepare("DELETE FROM knowledge WHERE source IN ($placeholders)
+        AND (title = SUBSTRING_INDEX(source, '/', -1) OR title LIKE CONCAT(SUBSTRING_INDEX(source, '/', -1), ' (ส่วนที่ %'))");
     $stmt->execute($sources);
 
     return $stmt->rowCount();
@@ -451,7 +454,7 @@ function getFrameworkImportJobs(): array
             'profiles' => ['nowjs-source', 'nowjs']
         ],
         [
-            'path' => '/mnt/Server/htdocs/now.js/Now.docs/docs/en',
+            'path' => '/mnt/Server/htdocs/now.js/Now.docs/docs',
             'pattern' => '*.md',
             'recursive' => true,
             'scope_type' => 'framework',
