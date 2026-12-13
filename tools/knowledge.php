@@ -363,8 +363,7 @@ class KnowledgeTools
                 "SELECT id, title, source, tags, scope_type, scope_name, area, kind, confidence, status, project_name, chunk_index, chunk_total,
                         LEFT(content, 1000) AS preview
                  FROM knowledge
-                 WHERE title LIKE ? OR content LIKE ? OR tags LIKE ?
-                 ".($filters !== '' ? 'AND'.substr($filters, 4) : '')."
+                 WHERE (title LIKE ? OR content LIKE ? OR tags LIKE ?)$filters
                  ORDER BY ".$this->buildFallbackCuratedFirstOrderBy()."
                  LIMIT $limit"
             );

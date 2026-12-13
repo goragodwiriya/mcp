@@ -18,7 +18,7 @@ return [
     // ต่อ session และ AI เลือก tool ได้แม่นขึ้น
     // กลุ่มที่มี: snippets, knowledge, projects, global_memory, session_digests,
     //            importer, database, context_rank, code_gen, patterns,
-    //            file_context, evolution, handoff, project_rules
+    //            file_context, evolution, handoff, project_rules, api_contract, nowjs
     'tools' => [
         // null = เปิดทุกกลุ่ม; หรือระบุเฉพาะที่ใช้ เช่น
         // ['knowledge', 'projects', 'global_memory', 'database', 'file_context', 'handoff', 'project_rules']
@@ -75,6 +75,12 @@ return [
 
     // อนุญาตให้ file_context_* อ่านไฟล์ได้เฉพาะ path ที่ระบุ
     // ถ้าไม่กำหนดหรือปล่อยว่าง = ปิดการอ่านไฟล์ทั้งหมด
+    // root ต้องอยู่ใน file_context.allowed_paths ด้านล่าง
+    'nowjs' => [
+        'root' => dirname(__DIR__).'/now.js',
+        'node' => 'node',
+        // 'cli' => '/absolute/path/to/vscode/dist/nowjs.js',
+    ],
     'file_context' => [
         'allowed_paths' => [
             '/mnt/Server/htdocs'

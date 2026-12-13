@@ -23,6 +23,7 @@ require_once __DIR__.'/tools/evolution.php';
 require_once __DIR__.'/tools/handoff.php';
 require_once __DIR__.'/tools/project_rules.php';
 require_once __DIR__.'/tools/api_contract.php';
+require_once __DIR__.'/tools/nowjs.php';
 
 /**
  * เรียก tool ที่ไม่มีอยู่ (หรือถูกปิดผ่าน config) — server ตอบเป็น protocol error
@@ -69,6 +70,10 @@ class Dispatcher
         'file_context_get', 'file_context_search', 'file_context_summary',
         'evolution_report', 'code_diff',
         'handoff_get', 'handoff_status',
+        'nowjs_project_context', 'nowjs_api_lookup', 'nowjs_design_module', 'nowjs_find_example',
+        'nowjs_validate_code', 'nowjs_check_project', 'nowjs_check_language', 'nowjs_check_impact', 'nowjs_get_guide',
+        'nowjs_inspect', 'nowjs_api', 'nowjs_check', 'nowjs_language',
+        'nowjs_module_check', 'nowjs_impact', 'nowjs_check_changes',
         'api_contract_check', 'api_contract_kb_impact', 'php_contract_check', 'docs_worklist'
     ];
 
@@ -106,7 +111,8 @@ class Dispatcher
             'evolution' => new EvolutionTools($pdo),
             'handoff' => new HandoffTools($pdo),
             'project_rules' => new ProjectRulesTools($pdo, $config),
-            'api_contract' => new ApiContractTools($pdo, $config)
+            'api_contract' => new ApiContractTools($pdo, $config),
+            'nowjs' => new NowjsTools($config)
         ];
 
         $this->buildToolIndex();
@@ -191,6 +197,11 @@ class Dispatcher
 
         $result = $this->handlers[$group]->handle($name, $args);
 
+        if ($name === 'nowjs_design_module' && isset($this->toolIndex['knowledge_search'])) {
+            $result['lessons'] = $this->handlers['knowledge']->handle('knowledge_search', [
+                'query' => 'nowjslesson', 'kind' => 'gotcha', 'project_name' => $args['project'], 'limit' => 8
+            ]);
+        }
         // MCP content format
         return [
             'content' => [

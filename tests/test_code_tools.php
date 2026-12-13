@@ -330,6 +330,19 @@ $learned = call_tool_code($dispatcher, 'error_learn', [
 ]);
 assert_contains_code('error_learn saves runtime gotcha', $learned, 'Runtime error learned');
 assert_contains_code('error_learn marks runtime verified', $learned, 'runtime-verified');
+$lesson = [
+    'project_name' => 'alpha', 'verification' => 'source', 'error' => 'tpl-inline-script',
+    'lesson' => 'nowjslesson', 'fix' => 'Move handler to admin.js'
+];
+call_tool_code($dispatcher, 'error_learn', $lesson);
+call_tool_code($dispatcher, 'error_learn', $lesson);
+$nextSession = new Dispatcher($pdo, $testConfig);
+$search = ['query' => 'nowjslesson', 'kind' => 'gotcha', 'project_name' => 'alpha'];
+$found = call_tool_code($nextSession, 'knowledge_search', $search);
+assert_contains_code('source verification', $found, 'source-validated');
+assert_true_code('deduplicated lesson', substr_count($found, 'Move handler to admin.js') === 1);
+$search['project_name'] = 'beta';
+assert_true_code('lesson scoped to project', !str_contains(call_tool_code($nextSession, 'knowledge_search', $search), 'Move handler'));
 
 call_tool_code($dispatcher, 'project_remember', [
     'project' => 'beta',

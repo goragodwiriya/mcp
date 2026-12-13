@@ -117,6 +117,7 @@ class CodeGenTools
                     'type' => 'object',
                     'properties' => [
                         'error' => ['type' => 'string', 'description' => 'error message หรือ stack summary'],
+                        'verification' => ['type' => 'string', 'enum' => ['runtime', 'source'], 'description' => 'source สำหรับบทเรียนที่ตรวจจากโค้ดแล้ว'],
                         'project_name' => ['type' => 'string', 'description' => 'ชื่อโปรเจกต์ (optional)'],
                         'framework' => ['type' => 'string', 'description' => 'framework เช่น Kotchasan, Now.js (optional)'],
                         'area' => ['type' => 'string', 'description' => 'area เช่น debugging, database, auth (optional)'],
@@ -622,8 +623,16 @@ class CodeGenTools
 
         $scopeType = $projectName !== '' ? 'project' : ($framework !== '' ? 'framework' : 'operations');
         $scopeName = $projectName !== '' ? $projectName : ($framework !== '' ? $framework : 'default');
-        $title = 'Runtime gotcha: '.mb_substr($error, 0, 120);
-        $content = "Observed runtime error:\n{$error}";
+        $source = ($args['verification'] ?? 'runtime') === 'source';
+        if ($source) {
+            $tags = str_replace('runtime-error,', 'source-check,', $tags);
+        }
+        $confidence = $source ? 'source-validated' : 'runtime-verified';
+        if ($source && ($fix === '' || $projectName === '')) {
+            throw new InvalidArgumentException('source requires project_name and fix');
+        }
+        $title = ($source ? 'Source gotcha: ' : 'Runtime gotcha: ').mb_substr($error, 0, 120);
+        $content = ($source ? 'Source check' : 'Observed runtime error').":\n{$error}";
         if ($lesson !== '') {
             $content .= "\n\nLesson:\n{$lesson}";
         }
@@ -634,7 +643,7 @@ class CodeGenTools
             $content .= "\n\nFramework:\n{$framework}";
         }
 
-        $dedupKey = 'runtime-error:'.($projectName !== '' ? $projectName : 'global').':'.sha1(strtolower($error));
+        $dedupKey = ($source ? 'source-error:' : 'runtime-error:').($projectName !== '' ? $projectName : 'global').':'.sha1(strtolower($error));
 
         $stmt = $this->pdo->prepare(
             'INSERT INTO knowledge
@@ -663,14 +672,14 @@ class CodeGenTools
             $scopeName,
             $area,
             'gotcha',
-            'runtime-verified',
+            $confidence,
             'active',
-            'runtime_log',
+            $source ? 'source_code' : 'runtime_log',
             $projectName !== '' ? $projectName : null,
             $dedupKey
         ]);
 
-        if ($projectName !== '') {
+        if (!$source && $projectName !== '') {
             $rememberStmt = $this->pdo->prepare(
                 'INSERT INTO project_memory (project, key_name, value)
                  VALUES (?, ?, ?)
@@ -679,9 +688,9 @@ class CodeGenTools
             $rememberStmt->execute([$projectName, 'last_runtime_error', $error]);
         }
 
-        $out = "🧠 Runtime error learned\n";
+        $out = $source ? "Source lesson saved\n" : "🧠 Runtime error learned\n";
         $out .= str_repeat('─', 50)."\n";
-        $out .= "Saved as knowledge kind=gotcha | confidence=runtime-verified\n";
+        $out .= "Saved as knowledge kind=gotcha | confidence={$confidence}\n";
         $out .= "Area: {$area}\n";
         if ($projectName !== '') {
             $out .= "Project: {$projectName}\n";

@@ -79,9 +79,19 @@ TEXT;
  *
  * @param PDO|null $pdo
  */
-function serverInstructions(?PDO $pdo = null): string
+function serverInstructions(?PDO $pdo = null, array $tools = []): string
 {
     $workflow = agentWorkflowText();
+    if (in_array('nowjs_inspect', $tools, true)) {
+        $workflow .= <<<'TEXT'
+
+
+For Now.js projects, use available tools within the user's task and permissions:
+1. Pass the folder name as project to nowjs_inspect. Call nowjs_design_module with project and goal for module examples, local schema, rules and verified project lessons. Use project_bootstrap, pattern_search, cross_project_insight and code_plan for design. Check relevant tables with db_describe_table when needed. Verify framework APIs with nowjs_api and find possible callers with nowjs_impact.
+2. Before saving, use nowjs_validate_code with project, path and code. After editing, use nowjs_check_changes for the Git working tree, nowjs_module_check for a module or nowjs_check for a full review. Use nowjs_language for translation details. Read all relevant pages via offset and limit. A scan with ok=false and issues contains findings. Treat hints as leads to verify.
+3. Fix confirmed issues in scope and recheck for up to three repair rounds. Stop on no progress. Run project tests including relevant browser tests when available. Report remaining issues and skipped checks. For confirmed source fixes use error_learn with verification="source", project_name, tags="nowjslesson", error, lesson and fix. Use handoff_save for unfinished work when authorized.
+TEXT;
+    }
     $rules = $pdo instanceof PDO ? agentRulesFromKb($pdo) : '';
 
     return $rules === '' ? $workflow : $rules."\n\n---\n\n".$workflow;

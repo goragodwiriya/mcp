@@ -127,7 +127,7 @@ while (($line = fgets(STDIN)) !== false) {
                     'name' => 'personal-kb',
                     'version' => '1.6.0'
                 ],
-                'instructions' => serverInstructions($pdo)
+                'instructions' => serverInstructions($pdo, array_column($dispatcher->listTools(), 'name'))
             ];
             sendResult($id, $initResult);
             logMcpRequest($pdo, $sessionId, $method, null, $params, $initResult,

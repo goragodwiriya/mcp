@@ -108,7 +108,7 @@ mysql -u root -p mcp_kb < db/upgrade_fulltext_ngram.sql
 
 ## เลือกกลุ่ม tool ที่เปิดใช้งาน (แนะนำ)
 
-server มี tool 72 ตัวใน 14 กลุ่ม การเปิดทั้งหมดจะกิน context ของ AI client
+server มี tool 95 ตัวใน 16 กลุ่ม การเปิดทั้งหมดจะกิน context ของ AI client
 ทุก session ราว 12k+ tokens — ถ้าใช้งานจริงแนะนำเปิดเฉพาะกลุ่มที่ใช้ ผ่าน `config.php`:
 
 ```php
@@ -122,7 +122,7 @@ server มี tool 72 ตัวใน 14 กลุ่ม การเปิด�
 
 กลุ่มที่มี: `snippets`, `knowledge`, `projects`, `global_memory`, `session_digests`,
 `importer`, `database`, `context_rank`, `code_gen`, `patterns`, `file_context`,
-`evolution`, `handoff`, `project_rules`
+`evolution`, `handoff`, `project_rules`, `api_contract`, `nowjs`
 
 ตัวอย่างข้างบน (core profile) เหลือ 38 tools และลดขนาด `tools/list` ลงราวครึ่งหนึ่ง
 tool ในกลุ่มที่ปิดจะไม่ถูก list และเรียกใช้ไม่ได้
@@ -287,6 +287,40 @@ AI rewrite เป็น optional:
 | `code_plan` | วางแผนงานเขียนโค้ดโดยดึง knowledge/project context มาประกอบ |
 | `code_validate` | ตรวจ syntax, security และ best-practice เบื้องต้น พร้อม framework-aware findings สำหรับ Kotchasan/Now.js |
 | `code_mode` | orchestration mode สำหรับ build/debug/refactor/explain ใน packet เดียว และสร้าง diff packet ได้ทั้งจาก `proposed_code` หรือ auto-candidate ที่ infer จาก goal/template/file context |
+
+### Now.js Toolkit
+
+เปิดกลุ่ม `nowjs` และให้ `file_context.allowed_paths` ครอบคลุม `nowjs.root` ค่าเริ่มต้นคือโฟลเดอร์ `now.js` ที่อยู่ข้าง repo นี้ ใช้ Node.js 20+ และรัน `npm ci` ตามด้วย `npm run build` ใน `now.js/vscode` ก่อนเริ่ม session หากวาง Toolkit ไว้ตำแหน่งอื่น ให้กำหนด `nowjs.cli` เป็น absolute path ของไฟล์ build และ `nowjs.node` เป็นตำแหน่ง Node ใน config.php
+
+| Tool | ตัวอย่าง arguments | หน้าที่ |
+|---|---|---|
+| `nowjs_inspect` | `{"project":"booking"}` | สำรวจโมดูลและภาษา |
+| `nowjs_api` | `{"project":"booking","name":"TableManager"}` | ค้นสมาชิกจาก source ของ adminframework |
+| `nowjs_check` | `{"project":"booking","limit":50,"offset":0}` | ตรวจ API ภาษา กฎ สำเนาเฟรมเวิร์กและ template |
+| `nowjs_language` | `{"project":"booking"}` | แสดงคีย์ขาดพร้อมตำแหน่ง |
+| `nowjs_module_check` | `{"project":"booking","module":"booking"}` | ตรวจโค้ดกับ template ของโมดูล |
+| `nowjs_impact` | `{"project":"booking","symbol":"Now.translate"}` | ค้นจุดอ้างอิงแบบข้อความรวมคอมเมนต์ |
+| `nowjs_check_changes` | `{"project":"booking"}` | ตรวจ working tree รวมไฟล์ใหม่ รับ base เป็น Git commit hash ได้ |
+
+ชื่อเครื่องมือสำหรับ AI ตามลำดับการออกแบบและตรวจงาน ใช้ `project` เป็นชื่อโฟลเดอร์ในทุกคำสั่ง
+
+| Tool | arguments เพิ่มเติม | ผลลัพธ์ |
+|---|---|---|
+| `nowjs_project_context` | — | เช่นเดียวกับ nowjs_inspect |
+| `nowjs_api_lookup` | `name` | เช่นเดียวกับ nowjs_api |
+| `nowjs_design_module` | `goal` | โมดูลตัวอย่าง schema จากไฟล์ติดตั้ง component กฎ และบทเรียนของโปรเจ็คเมื่อเปิดกลุ่ม knowledge |
+| `nowjs_find_example` | `query` | เส้นทางตัวอย่างข้ามโปรเจ็ค เช่น เบิกวัสดุ |
+| `nowjs_get_guide` | `topic` | หัวข้อคู่มือที่ตรงกัน เช่น 2.1 URL |
+| `nowjs_validate_code` | `path`, `code` | ตรวจ PHP, JS หรือ HTML ก่อนเขียน ส่ง path ใต้ modules หรือ templates และโค้ดไม่เกิน 1 MB |
+| `nowjs_check_project` | `limit`, `offset` | เช่นเดียวกับ nowjs_check |
+| `nowjs_check_language` | `limit`, `offset` | คีย์ขาด คำแปลว่าง และ placeholder |
+| `nowjs_check_impact` | `symbol` หรือเว้นไว้ | จุดอ้างอิงในโปรเจ็คหรือจุดเรียกชื่อเมธอดจาก Git |
+
+บันทึกวิธีแก้ที่ตรวจแล้วด้วย `error_learn` โดยส่ง `verification="source"`, `project_name`, `tags="nowjslesson"`, `error` เป็นรหัสกฎ, `lesson` พร้อมที่มา และ `fix` ระบบใช้รหัสปัญหาในโปรเจ็คนั้นป้องกันรายการซ้ำ การตรวจแบบ runtime ใช้ค่าเดิม
+
+เครื่องมือส่ง JSON ใน text content และรันแบบอ่านอย่างเดียว จำกัด 60 วินาทีและ 8 MB ต่อครั้ง ผลตรวจที่มี warning คืน `ok=false` พร้อม `issues` ส่วน `isError=true` หมายถึงเรียกเครื่องมือไม่สำเร็จ อ่านผลต่อด้วย `offset` และ `limit` (เริ่มที่ 200 สูงสุด 1000) จนครบ `total` ตัวตรวจฟอร์มและเส้นทางใช้ข้อมูลที่ระบุใน HTML และ PHP จึงควรทบทวน hint ก่อนแก้ไข
+
+เมื่อเปิดกลุ่มนี้ MCP จะส่ง workflow ใน `initialize` ให้ AI ออกแบบจากข้อมูลโปรเจ็ค ตรวจงาน และแก้ซ้ำสูงสุดสามรอบ การแก้โค้ดและรันทดสอบขึ้นกับเครื่องมือและสิทธิ์ของ AI client
 
 ### 🧪 Runtime Feedback
 | Tool | Description |
