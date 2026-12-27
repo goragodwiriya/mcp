@@ -29,6 +29,7 @@ $testConfig = $config;
 $testConfig['db']['dbname'] = $testDb;
 $testConfig['chunk_size'] = 100; // ขนาดเล็กเพื่อทดสอบ chunking ได้ง่าย
 $testConfig['chunk_overlap'] = 20;
+$testConfig['file_context']['allowed_paths'] = [sys_get_temp_dir(), dirname(__DIR__)];
 $dispatcher = new Dispatcher($pdo, $testConfig);
 
 // ─── Test helpers ────────────────────────────────────────────────────────────
@@ -103,7 +104,7 @@ assert_contains('ชื่อไฟล์ถูกต้อง', $res, 'hello.md
 assert_contains('row เพิ่มเข้า DB', countKnowledge($pdo).'', '1');
 
 echo "\n=== [2] import_file: ไฟล์ไม่มีอยู่จริง ===\n";
-$res = call($dispatcher, 'import_file', ['path' => '/no/such/file.md']);
+$res = call($dispatcher, 'import_file', ['path' => $tmpDir.'/no-such-file.md']);
 assert_contains('ตอบ error ไม่พบไฟล์', $res, '❌');
 
 echo "\n=== [3] import_file: นามสกุลไม่รองรับ ===\n";
@@ -175,7 +176,7 @@ assert_not_contains('ไม่พบ deep.md', $res, 'deep.md');
 assert_contains('พบ hello.md', $res, 'hello.md');
 
 echo "\n=== [9] import_directory: path ไม่มีจริง ===\n";
-$res = call($dispatcher, 'import_directory', ['path' => '/no/such/dir']);
+$res = call($dispatcher, 'import_directory', ['path' => $tmpDir.'/no-such-dir']);
 assert_contains('ตอบ error ไม่พบโฟลเดอร์', $res, '❌');
 
 echo "\n=== [10] import_directory: โฟลเดอร์ที่มีแต่ไฟล์ไม่รองรับ ===\n";
@@ -184,6 +185,43 @@ mkdir($onlyBadDir);
 file_put_contents($onlyBadDir.'/test.xyz', 'nothing');
 $res = call($dispatcher, 'import_directory', ['path' => $onlyBadDir]);
 assert_contains('ตอบ ไม่พบไฟล์ที่รองรับ', $res, '⚠️');
+
+echo "\n=== [11] allowed_paths: กันไฟล์นอกขอบเขตและ config.php ===\n";
+$insideDir = $tmpDir.'/inside';
+$outsideDir = $tmpDir.'/inside-other'; // ชื่อขึ้นต้นเหมือนกัน ต้องไม่ถือว่าอยู่ข้างใน
+mkdir($insideDir);
+mkdir($outsideDir);
+file_put_contents($insideDir.'/ok.md', 'inside');
+file_put_contents($outsideDir.'/secret.md', 'outside-secret');
+symlink($outsideDir.'/secret.md', $insideDir.'/link.md');
+
+$limitedConfig = $testConfig;
+$limitedConfig['file_context']['allowed_paths'] = [$insideDir];
+$limited = new Dispatcher($pdo, $limitedConfig);
+$before = countKnowledge($pdo);
+foreach ([
+    'ไฟล์นอกขอบเขต' => $outsideDir.'/secret.md',
+    'path ที่ย้อนด้วย ..' => $insideDir.'/../inside-other/secret.md',
+    'symlink ที่ชี้ออกนอก' => $insideDir.'/link.md'
+] as $label => $path) {
+    assert_contains("import_file ปฏิเสธ$label", call($limited, 'import_file', ['path' => $path]), '❌ Path ไม่ได้รับอนุญาต');
+}
+assert_contains('import_directory ปฏิเสธโฟลเดอร์นอกขอบเขต', call($limited, 'import_directory', ['path' => $outsideDir]), '❌ Path ไม่ได้รับอนุญาต');
+assert_contains('ไฟล์ที่ถูกปฏิเสธไม่เข้า KB', (string) (countKnowledge($pdo) - $before), '0');
+$res = call($limited, 'import_directory', ['path' => $insideDir]);
+assert_contains('import_directory นำเข้าเฉพาะไฟล์ในขอบเขต', $res, 'สำเร็จ 1 ไฟล์');
+assert_not_contains('import_directory ข้าม symlink ที่ชี้ออกนอก', $res, 'secret.md');
+
+$limitedConfig['file_context']['allowed_paths'] = [];
+assert_contains('ไม่ตั้ง allowed_paths = ปิดการนำเข้า', call(new Dispatcher($pdo, $limitedConfig), 'import_file', ['path' => $insideDir.'/ok.md']), '❌');
+
+$ownConfig = dirname(__DIR__).'/config.php';
+assert_contains('config.php ของ MCP นำเข้าไม่ได้แม้อยู่ใต้ allowed_paths', call($dispatcher, 'import_file', ['path' => $ownConfig]), '❌ ไม่อนุญาต');
+call($dispatcher, 'import_directory', ['path' => dirname(__DIR__), 'pattern' => 'config*.php', 'recursive' => false]);
+$sources = $pdo->query('SELECT DISTINCT source FROM knowledge')->fetchAll(PDO::FETCH_COLUMN);
+assert_contains('import_directory ยังนำเข้า config.example.php', implode("\n", $sources), 'config.example.php');
+assert_not_contains('import_directory ข้าม config.php', implode("\n", $sources), realpath($ownConfig));
+unlink($insideDir.'/link.md'); // getRealPath() ใน cleanup จะตาม symlink
 
 // ─── Cleanup ─────────────────────────────────────────────────────────────────
 // ลบไฟล์ temp

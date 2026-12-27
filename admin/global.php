@@ -157,6 +157,7 @@
       <div class="card-header"><?php echo $editRow ? '✏️ Edit Entry' : '➕ Add Entry'; ?></div>
       <div class="card-body">
         <form method="post">
+          <?php echo csrf_field();?>
           <input type="hidden" name="action" value="save">
           <input type="hidden" name="id" value="<?php echo (int) ($editRow['id'] ?? 0); ?>">
 
@@ -253,6 +254,7 @@
             <td style="white-space:nowrap">
               <a href="global.php?edit=<?php echo (int) $row['id']; ?>" class="btn btn-ghost btn-sm">Edit</a>
               <form method="post" style="display:inline">
+                <?php echo csrf_field();?>
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="id" value="<?php echo (int) $row['id']; ?>">
                 <button class="btn btn-danger btn-sm" type="submit" onclick="return confirm('ลบ global memory นี้?')">🗑</button>

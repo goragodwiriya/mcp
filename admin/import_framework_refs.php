@@ -552,6 +552,12 @@ foreach ($jobs as $job) {
         continue;
     }
 
+    // ตรวจก่อนลบ ไม่อย่างนั้นความรู้เดิมหายโดยไม่มีของใหม่มาแทน
+    if (($denied = $importer->guardPath($job['path'])) !== null) {
+        echo $denied."\n\n";
+        continue;
+    }
+
     $deleted = deleteByJobSource($pdo, $job);
     if ($deleted > 0) {
         echo "♻️  Refreshed $deleted existing chunk(s) for source set\n";

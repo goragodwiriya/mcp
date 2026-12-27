@@ -432,6 +432,7 @@
         <div>
           <div style="font-size:13px;color:var(--text-2);margin-bottom:12px">สร้างบทความจาก knowledge graph โดยตรงได้เลย ไม่จำเป็นต้องใช้ AI เพิ่ม ระบบจะดึง seed nodes + backlinks มาประกอบเป็น Markdown article แล้วบันทึกเข้า KB เป็น kind=article</div>
           <form method="post">
+            <?php echo csrf_field();?>
             <input type="hidden" name="action" value="generate_article">
             <div class="form-row">
               <label for="article-topic">Topic</label>
@@ -507,6 +508,12 @@
     </div>
   </div>
 
+  <!-- ฟอร์มลบตาม source ต้องอยู่นอก filter bar เพราะ HTML ซ้อนฟอร์มไม่ได้ -->
+  <form method="post" id="delete-source-form" onsubmit="return confirm('ลบทุก entry จาก source นี้?')">
+    <?php echo csrf_field();?>
+    <input type="hidden" name="action" value="delete_source">
+  </form>
+
   <!-- filter bar -->
   <form method="get" class="card" style="margin-bottom:20px">
     <div class="card-body" style="padding:14px 20px">
@@ -575,16 +582,13 @@
 
         <div style="margin-left:auto;display:flex;gap:8px">
           <!-- bulk delete by source -->
-          <form method="post" onsubmit="return confirm('ลบทุก entry จาก source นี้?')">
-            <input type="hidden" name="action" value="delete_source">
-            <select name="source" required style="max-width:240px">
-              <option value="">— Bulk delete by source —</option>
-              <?php foreach ($all_sources as $s): ?>
-              <option value="<?php echo h($s['source']);?>"><?php echo h(basename($s['source']));?> (<?php echo $s['n'];?>)</option>
-              <?php endforeach; ?>
-            </select>
-            <button class="btn btn-danger btn-sm" type="submit">🗑 Delete source</button>
-          </form>
+          <select name="source" form="delete-source-form" required style="max-width:240px">
+            <option value="">— Bulk delete by source —</option>
+            <?php foreach ($all_sources as $s): ?>
+            <option value="<?php echo h($s['source']);?>"><?php echo h(basename($s['source']));?> (<?php echo $s['n'];?>)</option>
+            <?php endforeach; ?>
+          </select>
+          <button class="btn btn-danger btn-sm" type="submit" form="delete-source-form">🗑 Delete source</button>
         </div>
       </div>
     </div>
@@ -592,6 +596,7 @@
 
   <!-- bulk action bar (hidden until checkbox checked) -->
   <form method="post" id="bulk-form">
+    <?php echo csrf_field();?>
     <input type="hidden" name="action" value="bulk_delete">
     <div id="bulk-bar" style="display:none;background:#fff4e5;border:1px solid #ffd591;border-radius:6px;padding:10px 16px;margin-bottom:12px;align-items:center;gap:12px">
       <span>เลือก <strong id="bulk-count">0</strong> รายการ</span>
@@ -666,12 +671,14 @@
           <td>
             <?php if ($r['status'] !== 'deprecated'): ?>
             <form method="post" style="display:inline">
+              <?php echo csrf_field();?>
               <input type="hidden" name="action" value="deprecate">
               <input type="hidden" name="id" value="<?php echo $r['id'];?>">
               <button class="btn btn-ghost btn-sm" type="submit" onclick="return confirm('เปลี่ยนสถานะ #<?php echo $r['id'];?> เป็น deprecated?')">⏬</button>
             </form>
             <?php endif; ?>
             <form method="post" style="display:inline">
+              <?php echo csrf_field();?>
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="<?php echo $r['id'];?>">
               <button class="btn btn-danger btn-sm" type="submit"
@@ -722,6 +729,7 @@
       <div class="card-body">
         <div class="muted" style="margin-bottom:12px">AI เป็น optional เท่านั้น: draft จาก graph ใช้งานได้เลย ถ้าต้องการให้สำนวนลื่นขึ้นหรือจัดโครงสร้างใหม่ค่อยเลือก profile แล้ว rewrite</div>
         <form method="post">
+          <?php echo csrf_field();?>
           <input type="hidden" name="action" value="rewrite_article">
           <input type="hidden" name="article_id" value="<?php echo $view_row['id'];?>">
           <div class="form-row">
@@ -810,6 +818,7 @@
     <pre class="pre-block" id="knowledge-content-<?php echo $view_row['id'];?>"><?php echo h($view_row['content']);?></pre>
     <div class="modal-footer">
       <form method="post" style="display:inline">
+        <?php echo csrf_field();?>
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="id" value="<?php echo $view_row['id'];?>">
         <button class="btn btn-danger" type="submit" onclick="return confirm('ลบ entry นี้?')">🗑 ลบ</button>

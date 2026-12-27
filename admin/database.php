@@ -291,6 +291,7 @@ $label = h((string) $profile['label']);
           <div class="card-body stack">
             <?php $selectedTableSql = $selectedTable !== '' ? 'SELECT * FROM `'.str_replace('`', '``', $selectedTable).'` LIMIT 20' : ''; ?>
             <form method="post" class="stack">
+              <?php echo csrf_field();?>
               <input type="hidden" name="profile" value="<?php echo h($selectedProfile); ?>">
               <input type="hidden" name="schema" value="<?php echo h($selectedSchema); ?>">
               <input type="hidden" name="table" value="<?php echo h($selectedTable); ?>">

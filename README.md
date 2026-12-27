@@ -39,6 +39,12 @@ cp config.example.php config.php
 
 ถ้าต้องการให้ AI อ่านไฟล์จาก workspace ผ่าน `file_context_*` ให้ตั้ง `file_context.allowed_paths`
 เป็น absolute paths ที่อนุญาตเท่านั้น
+`import_file`, `import_directory` และหน้า Import ใช้รายการเดียวกัน ถ้าไม่ตั้งค่าไว้จะนำเข้าไม่ได้
+ส่วน `config.php` ของ MCP นำเข้าไม่ได้ทุกกรณี เพราะมีรหัสผ่านฐานข้อมูล
+
+หน้า `admin/` ไม่มี login จึงเปิดได้จากเครื่องนี้ผ่าน `http://localhost` หรือ `http://127.0.0.1` เท่านั้น
+ฟอร์ม `method="post"` ที่เพิ่มใหม่ต้องมี `<?php echo csrf_field();?>` และไฟล์นอก `admin/` เปิดผ่านเว็บไม่ได้
+ทั้งสองด่านไม่ใช่ระบบผู้ใช้ อย่านำ server นี้ไปเปิดออนไลน์
 
 ถ้าต้องการใช้ `run_code` ให้เปิด `run_code.enabled=true` และกำหนด `run_code.allowed_paths`
 เฉพาะโฟลเดอร์ที่อนุญาตให้ execute ได้จริงบนเครื่อง dev/local เท่านั้น

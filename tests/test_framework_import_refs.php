@@ -35,6 +35,7 @@ require_once __DIR__.'/../dispatcher.php';
 
 $testConfig = $config;
 $testConfig['db']['dbname'] = $testDb;
+$testConfig['file_context']['allowed_paths'] = [sys_get_temp_dir()];
 $importer = new ImporterTools($pdo, $testConfig);
 $dispatcher = new Dispatcher($pdo, $testConfig);
 

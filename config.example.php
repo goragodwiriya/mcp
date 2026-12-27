@@ -73,7 +73,7 @@ return [
     // Stack ที่อนุญาตใน local KB ชุดนี้
     'allowed_scope_names' => ['Kotchasan', 'Now.js'],
 
-    // อนุญาตให้ file_context_* อ่านไฟล์ได้เฉพาะ path ที่ระบุ
+    // อนุญาตให้ file_context_* และ import_* อ่านไฟล์ได้เฉพาะ path ที่ระบุ
     // ถ้าไม่กำหนดหรือปล่อยว่าง = ปิดการอ่านไฟล์ทั้งหมด
     // root ต้องอยู่ใน file_context.allowed_paths ด้านล่าง
     'nowjs' => [

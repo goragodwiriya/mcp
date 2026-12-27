@@ -1,0 +1,2 @@
+# เปิดผ่านเว็บได้เฉพาะ admin/ (ดู admin/.htaccess) ส่วนอื่นรันจาก CLI
+Require all denied

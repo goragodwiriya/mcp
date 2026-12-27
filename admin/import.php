@@ -50,6 +50,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $importProfile !== '') {
                 continue;
             }
 
+            // ตรวจก่อนลบ ไม่อย่างนั้นความรู้เดิมหายโดยไม่มีของใหม่มาแทน
+            if (($denied = $importer->guardPath($job['path'])) !== null) {
+                $messages[] = $denied;
+                $messages[] = '';
+                continue;
+            }
+
             $deleted = deleteByJobSource($pdo, $job);
             if ($deleted > 0) {
                 $messages[] = "♻️  Refreshed $deleted existing chunk(s) for source set";
@@ -121,6 +128,7 @@ layout_head('Import', 'import.php');
             <div class="card-header">⚡ Framework Import Profiles</div>
             <div class="card-body">
               <form method="post" style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
+                <?php echo csrf_field();?>
                 <div>
                   <label style="display:block;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Profile</label>
                   <select name="import_profile" required>
@@ -157,6 +165,7 @@ layout_head('Import', 'import.php');
           </div>
 
           <form method="post" id="import-form">
+            <?php echo csrf_field();?>
             <input type="hidden" name="mode" id="mode-input" value="<?= h($mode) ;?>">
 
             <div style="margin-bottom:14px">

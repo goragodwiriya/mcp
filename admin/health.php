@@ -56,6 +56,7 @@
       <div class="card-body stack">
         <div class="muted">ทดสอบ `initialize`, `tools/list` และ `knowledge_report` ผ่านสคริปต์เดียวกับ CLI</div>
         <form method="post">
+          <?php echo csrf_field();?>
           <input type="hidden" name="action" value="run_smoke">
           <button class="btn btn-primary" type="submit">▶ Run smoke test</button>
         </form>

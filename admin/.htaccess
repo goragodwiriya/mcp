@@ -1,0 +1,7 @@
+# หน้า admin ไม่มี login: เปิดได้จากเครื่องนี้เท่านั้น
+Require ip 127.0.0.1 ::1
+
+# ไฟล์ช่วยและสคริปต์ CLI ไม่ใช่หน้าเว็บ
+<FilesMatch "^(_.*|smoke_test|import_framework_refs)\.php$">
+    Require all denied
+</FilesMatch>

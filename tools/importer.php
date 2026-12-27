@@ -12,6 +12,7 @@ class ImporterTools
     private array $allowedExt;
     private array $defaults;
     private array $allowedScopeNames;
+    private array $allowedPaths;
 
     /**
      * @param PDO $pdo
@@ -32,6 +33,8 @@ class ImporterTools
             'source_type' => 'imported_file'
         ];
         $this->allowedScopeNames = $config['allowed_scope_names'] ?? ['Kotchasan', 'Now.js'];
+
+        $this->allowedPaths = $config['file_context']['allowed_paths'] ?? [];
 
         if ($this->chunkOverlap >= $this->chunkSize) {
             throw new InvalidArgumentException(
@@ -110,6 +113,10 @@ class ImporterTools
         $path = $args['path'];
         $meta = $this->normalizeMetadata($args);
 
+        if (($denied = $this->guardPath($path)) !== null) {
+            return $denied;
+        }
+
         if (!file_exists($path)) {
             return "❌ ไม่พบไฟล์: $path";
         }
@@ -151,11 +158,19 @@ class ImporterTools
         $meta = $this->normalizeMetadata($args);
         $recursive = $args['recursive'] ?? true;
 
+        if (($denied = $this->guardPath($dirPath)) !== null) {
+            return $denied;
+        }
+
         if (!is_dir($dirPath)) {
             return "❌ ไม่พบโฟลเดอร์: $dirPath";
         }
 
-        $files = $this->scanDir($dirPath, $pattern, $recursive);
+        // ตรวจทีละไฟล์ด้วย เพราะ symlink ในโฟลเดอร์อาจชี้ออกนอก allowed_paths
+        $files = array_filter(
+            $this->scanDir($dirPath, $pattern, $recursive),
+            fn(string $file): bool => $this->guardPath($file) === null
+        );
         if (empty($files)) {
             return "⚠️ ไม่พบไฟล์ที่รองรับใน $dirPath";
         }
@@ -207,6 +222,35 @@ class ImporterTools
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────────
+
+    /**
+     * ตรวจว่านำเข้า path นี้ได้หรือไม่ — คืน null เมื่อผ่าน หรือข้อความ error
+     * ผู้เรียกที่ลบข้อมูลเดิมก่อนนำเข้าต้องเรียกเมธอดนี้ก่อนลบ
+     */
+    public function guardPath(string $path): ?string
+    {
+        if (empty($this->allowedPaths)) {
+            return "❌ importer ยังไม่ได้ config allowed_paths\n".
+                "💡 เพิ่ม 'file_context' => ['allowed_paths' => ['/your/project']] ใน config.php";
+        }
+
+        $realPath = realpath($path) ?: $path;
+
+        // config.php ของ MCP มีรหัสผ่านฐานข้อมูล ห้ามเข้า KB แม้อยู่ใต้ allowed_paths
+        if ($realPath === realpath(dirname(__DIR__).'/config.php')) {
+            return "❌ ไม่อนุญาตให้นำเข้า config.php ของ MCP: $path";
+        }
+
+        foreach ($this->allowedPaths as $allowed) {
+            $realAllowed = rtrim(realpath($allowed) ?: $allowed, '/');
+            if ($realPath === $realAllowed || str_starts_with($realPath, $realAllowed.'/')) {
+                return null;
+            }
+        }
+
+        return "❌ Path ไม่ได้รับอนุญาต: $path\n".
+            "💡 เพิ่ม path นี้ใน config.php → file_context.allowed_paths";
+    }
 
     /**
      * เก็บ content เข้า DB — แบ่ง chunk ถ้าใหญ่เกิน, update ถ้า source ซ้ำ

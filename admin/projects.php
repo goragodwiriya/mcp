@@ -74,6 +74,7 @@ layout_head('Projects', 'projects.php');
           </a>
           <span class="badge badge-gray"><?= $p['keys_count'] ;?></span>
           <form method="post" style="display:inline">
+            <?php echo csrf_field();?>
             <input type="hidden" name="action" value="delete_project">
             <input type="hidden" name="project" value="<?= h($p['project']) ;?>">
             <button class="btn btn-danger btn-sm" type="submit"
@@ -92,6 +93,7 @@ layout_head('Projects', 'projects.php');
         <div class="card-header">
           <span>📌 <?= h($view_project) ;?></span>
           <form method="post" style="display:inline">
+            <?php echo csrf_field();?>
             <input type="hidden" name="action" value="delete_project">
             <input type="hidden" name="project" value="<?= h($view_project) ;?>">
             <button class="btn btn-danger btn-sm" type="submit"
@@ -130,6 +132,7 @@ $short_id = 'v'.$k['id'];
             <td style="font-size:11px;color:#999;white-space:nowrap"><?= $k['updated_at'] ;?></td>
             <td>
               <form method="post" style="display:inline">
+                <?php echo csrf_field();?>
                 <input type="hidden" name="action" value="delete_key">
                 <input type="hidden" name="id" value="<?= $k['id'] ;?>">
                 <button class="btn btn-danger btn-sm" type="submit"

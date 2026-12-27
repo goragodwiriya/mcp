@@ -100,6 +100,7 @@ layout_head('Snippets', 'snippets.php');
 
   <!-- bulk bar -->
   <form method="post" id="bulk-form">
+    <?php echo csrf_field();?>
     <input type="hidden" name="action" value="bulk_delete">
     <div id="bulk-bar" style="display:none;background:#fff4e5;border:1px solid #ffd591;border-radius:6px;padding:10px 16px;margin-bottom:12px;align-items:center;gap:12px">
       <span>เลือก <strong id="bulk-count">0</strong> รายการ</span>
@@ -148,6 +149,7 @@ layout_head('Snippets', 'snippets.php');
           <td style="font-size:11px;color:#999;white-space:nowrap"><?= substr($r['created_at'], 0, 10) ;?></td>
           <td>
             <form method="post" style="display:inline">
+              <?php echo csrf_field();?>
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="<?= $r['id'] ;?>">
               <button class="btn btn-danger btn-sm" type="submit"
@@ -182,6 +184,7 @@ layout_head('Snippets', 'snippets.php');
     <pre class="pre-block"><?= h($view_row['content']) ;?></pre>
     <div class="modal-footer">
       <form method="post" style="display:inline">
+        <?php echo csrf_field();?>
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="id" value="<?= $view_row['id'] ;?>">
         <button class="btn btn-danger" type="submit" onclick="return confirm('ลบ snippet นี้?')">🗑 ลบ</button>

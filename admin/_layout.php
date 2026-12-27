@@ -4,6 +4,9 @@
  */
     declare (strict_types = 1);
 
+    require_once __DIR__.'/_guard.php';
+    admin_guard();
+
     function ensure_admin_session_started(): void
     {
     if (session_status() === PHP_SESSION_ACTIVE) {
