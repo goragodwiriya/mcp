@@ -31,7 +31,8 @@ return [
     ],
 
     // Database tools (read-only) สำหรับให้ AI อ่าน schema/ข้อมูลจากฐานอื่น
-    // แนะนำให้ใช้ user ที่เป็น read-only เท่านั้น
+    // เว้น profiles เพื่อค้นหา MySQL ในเครื่องและเปิดบัญชี SELECT เฉพาะฐานให้อัตโนมัติ
+    // profile สำหรับ server อื่นต้องใช้บัญชีที่มีสิทธิ์อ่านเท่านั้น
     'db_tools' => [
         'enabled' => true,
         'default_limit' => 100,

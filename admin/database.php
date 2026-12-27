@@ -8,7 +8,7 @@ require __DIR__.'/_db.php';
 require __DIR__.'/_layout.php';
 require_once __DIR__.'/../tools/database.php';
 
-$dbTools = new DatabaseTools($cfg);
+$dbTools = new DatabaseTools($cfg, $pdo);
 
 $profilesResponse = null;
 $profiles = [];
@@ -36,7 +36,7 @@ try {
 }
 
 if ($selectedProfile === '' && !empty($profiles)) {
-    $selectedProfile = (string) $profiles[0]['name'];
+    $selectedProfile = (string) ($profilesResponse['default_profile'] ?? '');
 }
 
 $activeProfile = null;
@@ -47,52 +47,30 @@ foreach ($profiles as $profile) {
     }
 }
 
-if ($activeProfile && $selectedSchema === '') {
+if ($activeProfile) {
     try {
         $schemasResponse = $dbTools->handle('db_list_schemas', ['profile' => $selectedProfile]);
-        if (is_array($schemasResponse)) {
-            $schemas = array_map(
-                static fn(array $row): string => (string) ($row['name'] ?? ''),
-                $schemasResponse['schemas'] ?? []
-            );
-        }
-    } catch (Throwable $e) {
-        $pageError = $e->getMessage();
-    }
-
-    $selectedSchema = (string) ($schemas[0] ?? $activeProfile['database'] ?? '');
-} elseif ($activeProfile) {
-    try {
-        $schemasResponse = $dbTools->handle('db_list_schemas', ['profile' => $selectedProfile]);
-        if (is_array($schemasResponse)) {
-            $schemas = array_map(
-                static fn(array $row): string => (string) ($row['name'] ?? ''),
-                $schemasResponse['schemas'] ?? []
-            );
+        $schemas = array_column($schemasResponse['schemas'], 'name');
+        if ($selectedSchema === '') {
+            $selectedSchema = (string) ($activeProfile['default_database'] ?? '');
         }
     } catch (Throwable $e) {
         $pageError = $e->getMessage();
     }
 }
 
-if ($activeProfile) {
+if ($activeProfile && $selectedSchema !== '') {
     try {
-        $tableArgs = ['profile' => $selectedProfile];
-        if ($selectedSchema !== '') {
-            $tableArgs['schema'] = $selectedSchema;
-        }
-        $tablesData = $dbTools->handle('db_list_tables', $tableArgs);
+        $tablesData = $dbTools->handle('db_list_tables', ['profile' => $selectedProfile, 'schema' => $selectedSchema]);
     } catch (Throwable $e) {
         $pageError = $e->getMessage();
     }
 
     if ($selectedTable !== '') {
         try {
-            $describeArgs = ['profile' => $selectedProfile, 'table' => $selectedTable];
-            if ($selectedSchema !== '') {
-                $describeArgs['schema'] = $selectedSchema;
-            }
-            $tableDetail = $dbTools->handle('db_describe_table', $describeArgs);
+            $tableDetail = $dbTools->handle('db_describe_table', [
+                'profile' => $selectedProfile, 'schema' => $selectedSchema, 'table' => $selectedTable
+            ]);
         } catch (Throwable $e) {
             $pageError = $e->getMessage();
         }
@@ -256,7 +234,7 @@ $label = h((string) $profile['label']);
           <div class="kv-row"><span>Writes</span><strong>Blocked</strong></div>
           <div class="kv-row"><span>Multiple statements</span><strong>Blocked</strong></div>
           <div class="kv-row"><span>Database scope</span><strong><?php echo !empty($activeProfile['allow_all_databases']) ? 'All non-blocked DBs' : 'Configured DB only'; ?></strong></div>
-          <div class="muted">ถ้า query ไม่มี LIMIT ระบบจะเติมให้เองสำหรับ SELECT และ SHOW</div>
+          <div class="muted">จำกัดจำนวนแถวที่ส่งกลับทุกครั้ง รวมถึง SQL ที่ระบุ LIMIT เอง</div>
         </div>
       </div>
     </div>
@@ -280,7 +258,7 @@ $label = h((string) $profile['label']);
             <?php endforeach; ?>
           </div>
           <?php else: ?>
-          <div class="empty-state">ไม่มีตารางให้แสดง</div>
+          <div class="empty-state"><?php echo $selectedSchema === '' ? 'เลือกฐานข้อมูลเพื่อดูตาราง' : 'ไม่มีตารางให้แสดง'; ?></div>
           <?php endif; ?>
         </div>
       </div>
@@ -306,7 +284,7 @@ $label = h((string) $profile['label']);
               </div>
               <textarea name="query" placeholder="SELECT id, email FROM users ORDER BY id DESC"><?php echo h($sqlInput); ?></textarea>
               <div style="display:flex;gap:10px;flex-wrap:wrap">
-                <button class="btn btn-primary" type="submit">▶ Run</button>
+                <button class="btn btn-primary" type="submit" <?php echo $selectedSchema === '' ? 'disabled' : ''; ?>>▶ Run</button>
                 <?php if ($selectedTable !== ''): ?>
                 <button class="btn btn-ghost" type="button" onclick='document.querySelector("textarea[name=query]").value=<?php echo h(json_encode($selectedTableSql, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>'>Use selected table</button>
                 <?php endif; ?>

@@ -238,7 +238,13 @@ if ($viewSession !== '') {
 // Show first argument value as preview
     $args = json_decode((string) $call['request_params'], true) ?? [];
     $preview = '';
-    if (isset($args['query'])) {
+    if ($call['tool_name'] === 'db_query' && array_key_exists('schema', $args) && !isset($args['query'])) {
+        $summary = json_decode((string) $call['response_data'], true);
+        $preview = (string) ($args['schema'] ?? '');
+        if (isset($summary['row_count'])) {
+            $preview .= ' · '.(int) $summary['row_count'].' rows';
+        }
+    } elseif (isset($args['query'])) {
         $preview = $args['query'];
     } elseif (isset($args['name'])) {
         $preview = $args['name'];

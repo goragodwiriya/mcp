@@ -30,6 +30,7 @@ $config = require $configFile;
 // Load dispatcher
 require_once __DIR__.'/dispatcher.php';
 require_once __DIR__.'/tools/agent_rules.php';
+require_once __DIR__.'/tools/request_log.php';
 
 // สร้าง DB connection
 try {
@@ -106,6 +107,7 @@ while (($line = fgets(STDIN)) !== false) {
         }
         continue;
     }
+    $queryStats = null;
     $requestStartMs = (int) (microtime(true) * 1000);
 
     fwrite(STDERR, "[MCP] << $method\n");
@@ -199,7 +201,7 @@ while (($line = fgets(STDIN)) !== false) {
             $toolStatus = 'ok';
             $toolError = null;
             try {
-                $callResult = $dispatcher->callTool($name, $arguments);
+                $callResult = $dispatcher->callTool($name, $arguments, $queryStats);
             } catch (UnknownToolException $e) {
                 // Tool ไม่มีอยู่ = protocol error; error ระหว่างรัน tool = isError result
                 if ($hasId) {
@@ -212,7 +214,8 @@ while (($line = fgets(STDIN)) !== false) {
             } catch (Throwable $e) {
                 // ตอบเป็น tool result พร้อม isError ตาม MCP spec
                 // เพื่อให้ AI client เห็น error แล้วแก้ parameter เองได้
-                fwrite(STDERR, "[MCP] TOOL ERROR ($name): ".$e->getMessage()."\n");
+                $detail = $name === 'db_query' ? 'query failed' : $e->getMessage();
+                fwrite(STDERR, "[MCP] TOOL ERROR ($name): $detail\n");
                 $toolStatus = 'error';
                 $toolError = $e->getMessage();
                 $callResult = [
@@ -223,19 +226,9 @@ while (($line = fgets(STDIN)) !== false) {
             if ($hasId) {
                 sendResult($id, $callResult);
             }
-            // Log — truncate oversized responses before storing
-            $logResult = $callResult;
-            $rawText = $callResult['content'][0]['text'] ?? '';
-            if (strlen($rawText) > 60000) {
-                $logResult = [
-                    'content' => [['type' => 'text',
-                        'text' => mb_substr($rawText, 0, 60000)."\n[...TRUNCATED]"]],
-                    '_original_bytes' => strlen($rawText)
-                ];
-            }
-            logMcpRequest($pdo, $sessionId, $method, $name, $arguments, $logResult,
+            logMcpRequest($pdo, $sessionId, $method, $name, $arguments, $callResult,
                 (int) (microtime(true) * 1000) - $requestStartMs, $toolStatus, $toolError,
-                $clientName, $clientVersion);
+                $clientName, $clientVersion, $queryStats);
             break;
 
         default:
@@ -246,12 +239,13 @@ while (($line = fgets(STDIN)) !== false) {
         }
     } catch (Throwable $e) {
         $elapsed = (int) (microtime(true) * 1000) - $requestStartMs;
-        fwrite(STDERR, "[MCP] ERROR: ".$e->getMessage()."\n");
+        $queryError = $method === 'tools/call' && ($params['name'] ?? null) === 'db_query';
+        fwrite(STDERR, "[MCP] ERROR: ".($queryError ? 'query failed' : $e->getMessage())."\n");
         if ($hasId) {
-            sendError($id, -32603, $e->getMessage());
+            sendError($id, -32603, $e->getMessage(), !$queryError);
         }
         logMcpRequest($pdo, $sessionId, $method, $params['name'] ?? null, $params, null,
-            $elapsed, 'error', $e->getMessage(), $clientName, $clientVersion);
+            $elapsed, 'error', $e->getMessage(), $clientName, $clientVersion, $queryStats);
     }
 }
 
@@ -259,63 +253,6 @@ fwrite(STDERR, "[MCP] Server stopped.\n");
 
 // ─── Helpers ────────────────────────────────────────────────
 
-
-/**
- * Write one MCP request/response record to mcp_request_log.
- * All errors are suppressed — logging must never crash the server.
- */
-function logMcpRequest(
-    PDO $pdo,
-    string $sessionId,
-    string $method,
-    ?string $toolName,
-    array $requestParams,
-    ?array $response,
-    int $durationMs,
-    string $status,
-    ?string $errorMsg,
-    string $clientName,
-    string $clientVersion
-): void {
-    try {
-        $reqJson = json_encode($requestParams,
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $resJson = $response !== null
-            ? json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : null;
-
-        // Safety: guard against very large payloads
-        if (strlen((string) $reqJson) > 500000) {
-            $reqJson = json_encode(['_note' => 'request truncated',
-                '_bytes' => strlen((string) $reqJson)]);
-        }
-        if ($resJson !== null && strlen($resJson) > 500000) {
-            $resJson = json_encode(['_note' => 'response truncated',
-                '_bytes' => strlen($resJson)]);
-        }
-
-        $stmt = $pdo->prepare(
-            'INSERT INTO mcp_request_log
-             (session_id, method, tool_name, request_params, response_data,
-              duration_ms, status, error_msg, client_name, client_version)
-             VALUES (?,?,?,?,?,?,?,?,?,?)'
-        );
-        $stmt->execute([
-            $sessionId,
-            $method,
-            $toolName,
-            $reqJson,
-            $resJson,
-            $durationMs,
-            $status,
-            $errorMsg,
-            $clientName ?: null,
-            $clientVersion ?: null
-        ]);
-    } catch (Throwable $e) {
-        fwrite(STDERR, "[MCP] LOG ERROR: ".$e->getMessage()."\n");
-    }
-}
 
 /**
  * @param $id
@@ -335,7 +272,7 @@ function sendResult($id, array $result): void
  * @param int $code
  * @param string $message
  */
-function sendError($id, int $code, string $message): void
+function sendError($id, int $code, string $message, bool $logMessage = true): void
 {
     $response = [
         'jsonrpc' => '2.0',
@@ -345,5 +282,5 @@ function sendError($id, int $code, string $message): void
     $json = json_encode($response, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     fwrite(STDOUT, $json."\n");
     fflush(STDOUT);
-    fwrite(STDERR, "[MCP] >> ERROR $code: $message\n");
+    fwrite(STDERR, "[MCP] >> ERROR $code".($logMessage ? ": $message" : '')."\n");
 }

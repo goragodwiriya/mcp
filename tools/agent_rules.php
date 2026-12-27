@@ -66,7 +66,7 @@ Personal knowledge base for Kotchasan and Now.js development. Workflow:
 3. SAVE as you work: durable facts/docs -> `knowledge_add`; project decisions -> `project_remember`; user preferences that apply everywhere -> `global_remember`; reusable code -> `snippet_save` or `pattern_save`; runtime errors and their fixes -> `error_learn`.
 4. AFTER using retrieved knowledge in an answer or code, call `context_usage_bump` with its id so ranking improves.
 5. HANDOFF: Before ending an unfinished task, call `handoff_save` with current state and next steps. When resuming work, call `handoff_get` first.
-6. `db_*` tools are read-only database inspection (schemas, tables, SELECT queries). `file_context_*` read workspace files within allowed paths only.
+6. For local databases, call `db_list_schemas` with no arguments, then pass `database` to `db_list_tables` or `db_query`. Omit database to use the current project's db_name. `file_context_*` read workspace files within allowed paths only.
 7. For code generation tasks, `code_plan` gathers relevant canonical knowledge before writing; `code_validate`/`security_scan` check the result.
 
 Content may be in Thai or English; search both if the first query returns nothing.

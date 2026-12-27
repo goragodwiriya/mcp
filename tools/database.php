@@ -1,15 +1,18 @@
 <?php
 /**
- * Database Tools — read-only access via configured connection profiles
+ * Database tools for local discovery and read-only SQL
  */
 
 declare (strict_types = 1);
+
+require_once __DIR__.'/local_database_reader.php';
 
 class DatabaseTools
 {
     private array $profileConfigs;
     private array $connections = [];
-    private array $schemaCache = [];
+    private ?string $defaultProfile = null;
+    private ?string $activeProject = null;
     private int $defaultLimit;
     private int $maxLimit;
     private int $queryTimeoutSeconds;
@@ -20,18 +23,29 @@ class DatabaseTools
     /**
      * @param array $config
      */
-    public function __construct(private array $config)
+    public function __construct(private array $config, private ?PDO $kb = null)
     {
         $settings = $config['db_tools'] ?? [];
 
         $this->enabled = (bool) ($settings['enabled'] ?? true);
         $this->profileConfigs = $settings['profiles'] ?? [];
-        $this->defaultLimit = max(1, (int) ($settings['default_limit'] ?? 100));
-        $this->maxLimit = max($this->defaultLimit, (int) ($settings['max_limit'] ?? 500));
+        $localHosts = ['localhost', '127.0.0.1', '::1'];
+        $db = $config['db'] ?? [];
+        $configuredLocal = array_filter($this->profileConfigs, static fn($p): bool =>
+            is_array($p) && in_array($p['host'] ?? 'localhost', $localHosts, true));
+        if ($configuredLocal === [] && in_array($db['host'] ?? null, $localHosts, true)) {
+            $name = 'local';
+            while (array_key_exists($name, $this->profileConfigs)) {
+                $name .= '-local';
+            }
+            $this->profileConfigs[$name] = ['dbname' => null, 'allow_all_databases' => true] + $db;
+        }
+        $this->maxLimit = max(1, (int) ($settings['max_limit'] ?? 500));
+        $this->defaultLimit = min($this->maxLimit, max(1, (int) ($settings['default_limit'] ?? 100)));
         $this->queryTimeoutSeconds = max(1, (int) ($settings['query_timeout_seconds'] ?? 10));
         $this->defaultCharset = (string) ($config['db']['charset'] ?? 'utf8mb4');
 
-        $blocked = $settings['blocked_databases'] ?? [];
+        $blocked = array_merge(['mysql', 'sys', 'information_schema', 'performance_schema'], $settings['blocked_databases'] ?? []);
         $internalDb = $config['db']['dbname'] ?? null;
         if (is_string($internalDb) && $internalDb !== '') {
             $blocked[] = $internalDb;
@@ -40,7 +54,16 @@ class DatabaseTools
         $this->blockedDatabases = array_values(array_unique(array_filter(array_map(
             static fn($name): string => trim((string) $name),
             $blocked
-        ))));
+        ), static fn(string $name): bool => $name !== '')));
+        foreach ($this->inspectProfiles()['profiles'] as $profile) {
+            if (in_array($profile['host'], $localHosts, true)) {
+                $this->defaultProfile ??= $profile['name'];
+                if ($profile['allow_all_databases']) {
+                    $this->defaultProfile = $profile['name'];
+                    break;
+                }
+            }
+        }
     }
 
     public function getToolDefinitions(): array
@@ -60,9 +83,9 @@ class DatabaseTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'profile' => ['type' => 'string', 'description' => 'ชื่อ connection profile']
+                        'profile' => ['type' => 'string', 'description' => 'เว้นว่างเพื่อใช้ MySQL ในเครื่อง']
                     ],
-                    'required' => ['profile']
+                    'required' => []
                 ]
             ],
             [
@@ -71,12 +94,13 @@ class DatabaseTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'profile' => ['type' => 'string', 'description' => 'ชื่อ connection profile'],
+                        'profile' => ['type' => 'string', 'description' => 'เว้นว่างเพื่อใช้ MySQL ในเครื่อง'],
+                        'project' => ['type' => 'string', 'description' => 'ใช้ db_name จาก project memory เมื่อเว้น database'],
                         'schema' => ['type' => 'string', 'description' => 'schema/database ที่ต้องการดู'],
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)']
                     ],
-                    'required' => ['profile']
+                    'required' => []
                 ]
             ],
             [
@@ -85,13 +109,14 @@ class DatabaseTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'profile' => ['type' => 'string', 'description' => 'ชื่อ connection profile'],
+                        'profile' => ['type' => 'string', 'description' => 'เว้นว่างเพื่อใช้ MySQL ในเครื่อง'],
                         'table' => ['type' => 'string', 'description' => 'ชื่อตาราง'],
+                        'project' => ['type' => 'string', 'description' => 'ใช้ db_name จาก project memory เมื่อเว้น database'],
                         'schema' => ['type' => 'string', 'description' => 'schema/database ที่ต้องการดู'],
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการดู (optional)']
                     ],
-                    'required' => ['profile', 'table']
+                    'required' => ['table']
                 ]
             ],
             [
@@ -100,14 +125,15 @@ class DatabaseTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'profile' => ['type' => 'string', 'description' => 'ชื่อ connection profile'],
+                        'profile' => ['type' => 'string', 'description' => 'เว้นว่างเพื่อใช้ MySQL ในเครื่อง'],
+                        'project' => ['type' => 'string', 'description' => 'ใช้ db_name จาก project memory เมื่อเว้น database'],
                         'schema' => ['type' => 'string', 'description' => 'schema/database ที่ต้องการใช้เป็น default สำหรับ query'],
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการใช้เป็น default สำหรับ query (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการใช้เป็น default สำหรับ query (optional)'],
                         'query' => ['type' => 'string', 'description' => 'SQL แบบ read-only เท่านั้น'],
                         'limit' => ['type' => 'integer', 'description' => 'จำนวน rows สูงสุดที่ต้องการ (optional)']
                     ],
-                    'required' => ['profile', 'query']
+                    'required' => ['query']
                 ]
             ],
             [
@@ -116,13 +142,14 @@ class DatabaseTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'profile' => ['type' => 'string', 'description' => 'ชื่อ connection profile'],
+                        'profile' => ['type' => 'string', 'description' => 'เว้นว่างเพื่อใช้ MySQL ในเครื่อง'],
+                        'project' => ['type' => 'string', 'description' => 'ใช้ db_name จาก project memory เมื่อเว้น database'],
                         'schema' => ['type' => 'string', 'description' => 'schema/database ที่ต้องการใช้เป็น default สำหรับ query'],
                         'database' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการใช้เป็น default สำหรับ query (optional)'],
                         'databaseOrSchemaName' => ['type' => 'string', 'description' => 'alias ของ schema/database ที่ต้องการใช้เป็น default สำหรับ query (optional)'],
                         'query' => ['type' => 'string', 'description' => 'SELECT query ที่ต้องการ EXPLAIN']
                     ],
-                    'required' => ['profile', 'query']
+                    'required' => ['query']
                 ]
             ]
         ];
@@ -132,7 +159,7 @@ class DatabaseTools
      * @param string $name
      * @param array $args
      */
-    public function handle(string $name, array $args): mixed
+    public function handle(string $name, array $args, ?array &$queryStats = null): mixed
     {
         $this->ensureEnabled();
 
@@ -141,7 +168,7 @@ class DatabaseTools
             'db_list_schemas' => $this->listSchemas($args),
             'db_list_tables' => $this->listTables($args),
             'db_describe_table' => $this->describeTable($args),
-            'db_query' => $this->query($args),
+            'db_query' => $this->query($args, $queryStats),
             'db_explain' => $this->explain($args),
             default => throw new InvalidArgumentException("Unknown database tool: $name"),
         };
@@ -162,6 +189,7 @@ class DatabaseTools
         }
 
         return [
+            'default_profile' => $this->defaultProfile,
             'profiles' => array_map(
                 static fn(array $profile): array=> [
                     'name' => $profile['name'],
@@ -184,7 +212,7 @@ class DatabaseTools
      */
     private function listSchemas(array $args): array
     {
-        $profile = $this->getProfile((string) $args['profile']);
+        $profile = $this->getProfile((string) ($args['profile'] ?? ''));
         $schemas = $this->getAccessibleSchemas($profile);
 
         return [
@@ -203,8 +231,8 @@ class DatabaseTools
      */
     private function listTables(array $args): array
     {
-        $profile = $this->getProfile((string) $args['profile']);
-        $schema = $this->resolveSchema($profile, $this->getSchemaArg($args), true);
+        $profile = $this->getProfile((string) ($args['profile'] ?? ''));
+        $schema = $this->resolveSchema($profile, $args);
         $pdo = $this->connectProfile($profile, $schema);
 
         $stmt = $pdo->prepare(
@@ -227,8 +255,8 @@ class DatabaseTools
      */
     private function describeTable(array $args): array | string
     {
-        $profile = $this->getProfile((string) $args['profile']);
-        $schema = $this->resolveSchema($profile, $this->getSchemaArg($args), true);
+        $profile = $this->getProfile((string) ($args['profile'] ?? ''));
+        $schema = $this->resolveSchema($profile, $args);
         $table = $this->validateIdentifier((string) $args['table'], 'table');
         $pdo = $this->connectProfile($profile, $schema);
 
@@ -258,24 +286,25 @@ class DatabaseTools
     /**
      * @param array $args
      */
-    private function query(array $args): array
+    private function query(array $args, ?array &$queryStats): array
     {
-        $profile = $this->getProfile((string) $args['profile']);
-        $schema = $this->resolveSchema($profile, $this->getSchemaArg($args), $profile['dbname'] === null);
+        $profile = $this->getProfile((string) ($args['profile'] ?? ''));
+        $schema = $this->resolveSchema($profile, $args);
+        $queryStats = ['schema' => $schema];
         $limit = $this->normalizeLimit($args['limit'] ?? null);
         $prepared = $this->prepareReadOnlyQuery((string) $args['query'], $limit, false);
         $pdo = $this->connectProfile($profile, $schema);
 
         $startedAt = microtime(true);
         $stmt = $pdo->query($prepared['sql']);
-        $rows = $stmt->fetchAll();
-        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
-
-        $truncated = false;
-        if (($prepared['limit_applied'] || $prepared['truncate_after_fetch']) && count($rows) > $limit) {
-            $rows = array_slice($rows, 0, $limit);
-            $truncated = true;
+        try {
+            [$rows, $truncated] = $this->fetchLimited($stmt, $limit);
+            $columns = $this->extractColumns($stmt, $rows);
+        } finally {
+            $stmt->closeCursor();
         }
+        $queryStats['row_count'] = count($rows);
+        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
         return [
             'profile' => $profile['name'],
@@ -285,7 +314,7 @@ class DatabaseTools
             'limit' => $limit,
             'truncated' => $truncated,
             'row_count' => count($rows),
-            'columns' => $this->extractColumns($stmt, $rows),
+            'columns' => $columns,
             'rows' => $rows,
             'execution_ms' => $elapsedMs
         ];
@@ -296,14 +325,18 @@ class DatabaseTools
      */
     private function explain(array $args): array
     {
-        $profile = $this->getProfile((string) $args['profile']);
-        $schema = $this->resolveSchema($profile, $this->getSchemaArg($args), $profile['dbname'] === null);
+        $profile = $this->getProfile((string) ($args['profile'] ?? ''));
+        $schema = $this->resolveSchema($profile, $args);
         $prepared = $this->prepareReadOnlyQuery((string) $args['query'], $this->defaultLimit, true);
         $pdo = $this->connectProfile($profile, $schema);
 
         $startedAt = microtime(true);
         $stmt = $pdo->query('EXPLAIN '.$prepared['sql']);
-        $plan = $stmt->fetchAll();
+        try {
+            [$plan, $truncated] = $this->fetchLimited($stmt, $this->maxLimit);
+        } finally {
+            $stmt->closeCursor();
+        }
         $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
         return [
@@ -311,8 +344,21 @@ class DatabaseTools
             'schema' => $schema,
             'sql' => $prepared['sql'],
             'plan' => $plan,
+            'truncated' => $truncated,
             'execution_ms' => $elapsedMs
         ];
+    }
+
+    private function fetchLimited(PDOStatement $stmt, int $limit): array
+    {
+        $rows = [];
+        while (($row = $stmt->fetch()) !== false) {
+            if (count($rows) === $limit) {
+                return [$rows, true];
+            }
+            $rows[] = $row;
+        }
+        return [$rows, false];
     }
 
     private function ensureEnabled(): void
@@ -320,6 +366,16 @@ class DatabaseTools
         if (!$this->enabled) {
             throw new RuntimeException('Database tools are disabled in config.php');
         }
+    }
+
+    private function isBlocked(string $schema): bool
+    {
+        foreach ($this->blockedDatabases as $blocked) {
+            if (strcasecmp($schema, $blocked) === 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function inspectProfiles(): array
@@ -346,11 +402,11 @@ class DatabaseTools
     private function getProfile(string $name): array
     {
         if ($name === '') {
-            throw new InvalidArgumentException('Missing required param: profile');
+            $name = $this->defaultProfile ?? throw new InvalidArgumentException('No local profile available. Call db_list_profiles and specify profile.');
         }
 
         if (!array_key_exists($name, $this->profileConfigs)) {
-            throw new InvalidArgumentException("Unknown database profile: $name");
+            throw new InvalidArgumentException("Unknown database profile: $name. Call db_list_profiles or omit profile for local MySQL.");
         }
 
         return $this->normalizeProfile($name, $this->profileConfigs[$name]);
@@ -373,7 +429,7 @@ class DatabaseTools
             throw new InvalidArgumentException('missing dbname');
         }
 
-        if ($dbname !== '' && in_array($dbname, $this->blockedDatabases, true)) {
+        if ($dbname !== '' && $this->isBlocked($dbname)) {
             throw new InvalidArgumentException("database '$dbname' is blocked");
         }
 
@@ -386,7 +442,7 @@ class DatabaseTools
         if (is_array($allowedSchemas) && $allowedSchemas !== []) {
             foreach ($allowedSchemas as $schema) {
                 $schemaName = $this->validateIdentifier((string) $schema, 'schema');
-                if (in_array($schemaName, $this->blockedDatabases, true)) {
+                if ($this->isBlocked($schemaName)) {
                     throw new InvalidArgumentException("schema '$schemaName' is blocked");
                 }
                 $normalizedSchemas[] = $schemaName;
@@ -416,32 +472,50 @@ class DatabaseTools
      */
     private function connectProfile(array $profile, ?string $schema = null): PDO
     {
-        $schemaKey = $schema ?? $profile['dbname'] ?? '__server__';
-        $cacheKey = $profile['name'].'::'.$schemaKey;
+        $cacheKey = serialize([$profile['name'], $schema]);
         if (isset($this->connections[$cacheKey])) {
             return $this->connections[$cacheKey];
         }
 
-        $dsn = sprintf(
-            'mysql:host=%s;port=%d',
-            $profile['host'],
-            $profile['port']
-        );
-
-        $schemaToUse = $schema ?? $profile['dbname'];
-        if ($schemaToUse !== null && $schemaToUse !== '') {
-            $dsn .= ';dbname='.$schemaToUse;
-        }
-        $dsn .= ';charset='.$profile['charset'];
-
-        $pdo = new PDO($dsn, $profile['user'], $profile['pass'], [
+        $dsn = sprintf('mysql:host=%s;port=%d;charset=%s', $profile['host'], $profile['port'], $profile['charset']);
+        $options = [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_TIMEOUT => $this->queryTimeoutSeconds,
-            PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES '.$profile['charset']
-        ]);
+            PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
+            PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false
+        ];
+        $db = $this->config['db'] ?? [];
+        $managed = in_array($profile['host'], ['localhost', '127.0.0.1', '::1'], true)
+            && $profile['host'] === ($db['host'] ?? null)
+            && $profile['port'] === (int) ($db['port'] ?? 3306)
+            && $profile['user'] === ($db['user'] ?? null)
+            && $profile['pass'] === ($db['pass'] ?? null);
 
+        if ($managed) {
+            $kb = $this->knowledgeDatabase();
+            if ($schema === null) {
+                return $kb; // Used only for the fixed SHOW DATABASES query.
+            }
+            $pdo = LocalDatabaseReader::connect($kb, $schema, $dsn, $options);
+        } else {
+            $pdo = new PDO($dsn, $profile['user'], $profile['pass'], $options);
+            foreach ($pdo->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN) as $grant) {
+                if (!preg_match('/^GRANT (?:USAGE|SELECT|SHOW VIEW|SHOW DATABASES)(?:, (?:SELECT|SHOW VIEW|SHOW DATABASES))* ON /i', $grant)
+                    || str_contains($grant, ' WITH GRANT OPTION')) {
+                    throw new RuntimeException('Database profile requires a MySQL account with read-only grants.');
+                }
+            }
+            if ($schema !== null) {
+                $pdo->exec('USE `'.str_replace('`', '``', $schema).'`');
+            }
+        }
+        $pdo->exec('SET SESSION TRANSACTION READ ONLY');
         $this->applySessionTimeout($pdo);
+        // Keep a long-lived MCP session from occupying one socket per database.
+        if (count($this->connections) >= 4) {
+            array_shift($this->connections);
+        }
         $this->connections[$cacheKey] = $pdo;
         return $pdo;
     }
@@ -452,20 +526,9 @@ class DatabaseTools
      */
     private function getAccessibleSchemas(array $profile): array
     {
-        if (!$profile['allow_all_databases']) {
-            return $profile['allowed_schemas'];
-        }
-
-        if (isset($this->schemaCache[$profile['name']])) {
-            return $this->schemaCache[$profile['name']];
-        }
-
         $pdo = $this->connectProfile($profile, null);
         $schemas = $pdo->query('SHOW DATABASES')->fetchAll(PDO::FETCH_COLUMN);
-        $schemas = array_values(array_filter(array_map(
-            fn($schema): string => $this->validateIdentifier((string) $schema, 'schema'),
-            $schemas
-        ), fn(string $schema): bool => !in_array($schema, $this->blockedDatabases, true)));
+        $schemas = array_values(array_filter($schemas, fn(string $schema): bool => !$this->isBlocked($schema)));
 
         if ($profile['allowed_schemas'] !== []) {
             $schemas = array_values(array_filter(
@@ -474,7 +537,6 @@ class DatabaseTools
             ));
         }
 
-        $this->schemaCache[$profile['name']] = $schemas;
         return $schemas;
     }
 
@@ -500,7 +562,7 @@ class DatabaseTools
     private function getSchemaArg(array $args): mixed
     {
         foreach (['schema', 'database', 'databaseOrSchemaName'] as $key) {
-            if (array_key_exists($key, $args)) {
+            if (isset($args[$key]) && $args[$key] !== '') {
                 return $args[$key];
             }
         }
@@ -508,32 +570,42 @@ class DatabaseTools
         return null;
     }
 
-    /**
-     * @param array $profile
-     * @param mixed $schemaArg
-     * @param bool $requireExplicit
-     */
-    private function resolveSchema(array $profile, mixed $schemaArg, bool $requireExplicit = false): string
+    private function knowledgeDatabase(): PDO
     {
-        $schema = null;
-        if ($schemaArg !== null && $schemaArg !== '') {
-            $schema = $this->validateIdentifier((string) $schemaArg, 'schema');
-        } elseif ($profile['dbname'] !== null) {
+        if ($this->kb === null) {
+            $db = $this->config['db'];
+            $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s',
+                $db['host'], $db['port'] ?? 3306, $db['dbname'], $this->defaultCharset);
+            $this->kb = new PDO($dsn, $db['user'], $db['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        }
+        return $this->kb;
+    }
+
+    public function setActiveProject(string $project): void
+    {
+        $this->activeProject = $project;
+    }
+
+    private function resolveSchema(array $profile, array $args): string
+    {
+        $schema = $this->getSchemaArg($args);
+        $project = trim((string) ($args['project'] ?? $this->activeProject));
+        if (($schema === null || $schema === '') && $project !== ''
+            && ($profile['dbname'] === null || empty($args['profile']) || isset($args['project']))) {
+            $stmt = $this->knowledgeDatabase()->prepare("SELECT value FROM project_memory WHERE project = ? AND key_name = 'db_name'");
+            $stmt->execute([$project]);
+            $remembered = $stmt->fetchColumn();
+            $schema = $remembered === false ? null : $remembered;
+        }
+        if ($schema === null || $schema === '') {
             $schema = $profile['dbname'];
         }
-
-        if ($schema === null || $schema === '') {
-            if ($requireExplicit) {
-                throw new InvalidArgumentException(
-                    "Missing required param: schema for profile '{$profile['name']}'"
-                );
-            }
-            throw new InvalidArgumentException(
-                "Profile '{$profile['name']}' requires a schema/database selection"
-            );
+        if ($schema === null) {
+            throw new InvalidArgumentException("Missing required param: schema. Call db_list_schemas, then pass database with the selected name.");
         }
+        $schema = $this->validateIdentifier((string) $schema, 'schema');
 
-        if (in_array($schema, $this->blockedDatabases, true)) {
+        if ($this->isBlocked($schema)) {
             throw new InvalidArgumentException("schema '$schema' is blocked");
         }
 
@@ -571,23 +643,10 @@ class DatabaseTools
         $queryType = $this->getQueryType($normalized);
         $this->assertReadOnlyQuery($normalized, $queryType, $forExplain);
 
-        $limitApplied = false;
-        $truncateAfterFetch = false;
-        if (!$forExplain && !$this->hasLimitClause($normalized)) {
-            if ($queryType === 'SELECT') {
-                $normalized .= ' LIMIT '.($limit + 1);
-                $limitApplied = true;
-            } elseif ($queryType === 'SHOW') {
-                $truncateAfterFetch = true;
-            }
+        if (!$forExplain && $queryType === 'SELECT' && !$this->hasLimitClause($normalized)) {
+            $normalized .= ' LIMIT '.($limit + 1);
         }
-
-        return [
-            'sql' => $normalized,
-            'query_type' => $queryType,
-            'limit_applied' => $limitApplied,
-            'truncate_after_fetch' => $truncateAfterFetch
-        ];
+        return ['sql' => $normalized, 'query_type' => $queryType];
     }
 
     /**
@@ -745,7 +804,7 @@ class DatabaseTools
             throw new InvalidArgumentException("Invalid $label name: $value");
         }
 
-        if (preg_match('/[\x00-\x1F\x7F]/', $value) || str_contains($value, '`') || str_contains($value, ';')) {
+        if (preg_match('/[\x00-\x1F\x7F]/', $value)) {
             throw new InvalidArgumentException("Invalid $label name: $value");
         }
 

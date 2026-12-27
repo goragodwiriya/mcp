@@ -63,8 +63,8 @@ class Dispatcher
         'project_recall', 'project_bootstrap',
         'global_recall', 'global_list', 'global_search',
         'session_digest_get', 'session_digest_list',
-        'db_query', 'db_explain', 'db_list_profiles',
-        'db_list_schemas', 'db_list_tables', 'db_describe_table',
+        // Opening a schema may provision its local SELECT-only account.
+        'db_list_profiles', 'db_list_schemas',
         'context_rank', 'context_rank_explain', 'context_top',
         'code_plan', 'code_validate', 'security_scan', 'cross_project_insight',
         'file_context_get', 'file_context_search', 'file_context_summary',
@@ -103,7 +103,7 @@ class Dispatcher
             'global_memory' => new GlobalMemoryTools($pdo),
             'session_digests' => new SessionDigestTools($pdo, $config),
             'importer' => new ImporterTools($pdo, $config),
-            'database' => new DatabaseTools($config),
+            'database' => new DatabaseTools($config, $pdo),
             'context_rank' => new ContextRankTools($pdo),
             'code_gen' => new CodeGenTools($pdo, $config),
             'patterns' => new PatternTools($pdo),
@@ -181,8 +181,9 @@ class Dispatcher
     }
 
     /** Route tool call ไปยัง handler ที่ถูกต้อง */
-    public function callTool(string $name, array $args): array
+    public function callTool(string $name, array $args, ?array &$queryStats = null): array
     {
+        $queryStats = null;
         $group = $this->toolIndex[$name] ?? null;
         if ($group === null) {
             throw new UnknownToolException("Unknown tool: $name");
@@ -195,7 +196,13 @@ class Dispatcher
             $args = ToolArgsValidator::validate($name, $this->toolSchemas[$name], $args);
         }
 
-        $result = $this->handlers[$group]->handle($name, $args);
+        $result = $group === 'database'
+            ? $this->handlers[$group]->handle($name, $args, $queryStats)
+            : $this->handlers[$group]->handle($name, $args);
+
+        if (in_array($name, ['project_context', 'project_bootstrap'], true)) {
+            $this->handlers['database']->setActiveProject($args['project']);
+        }
 
         if ($name === 'nowjs_design_module' && isset($this->toolIndex['knowledge_search'])) {
             $result['lessons'] = $this->handlers['knowledge']->handle('knowledge_search', [

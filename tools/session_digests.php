@@ -451,6 +451,9 @@ class SessionDigestTools
     private static function buildErrorHighlight(array $row): string
     {
         $tool = $row['tool_name'] ?: $row['method'];
+        if ($tool === 'db_query' && empty($row['error_msg'])) {
+            return 'error on db_query';
+        }
         $msg = trim((string) ($row['error_msg'] ?? 'unknown error'));
         return "error on $tool: ".mb_substr($msg, 0, 140).(mb_strlen($msg) > 140 ? '…' : '');
     }
@@ -568,6 +571,9 @@ class SessionDigestTools
     {
         $profile = trim((string) ($params['profile'] ?? 'default'));
         $schema = trim((string) ($params['schema'] ?? $params['database'] ?? $params['databaseOrSchemaName'] ?? ''));
+        if ($action === 'query' && !isset($params['query'])) {
+            return $schema === '' ? 'database query' : 'database query on '.$schema;
+        }
         $query = trim((string) ($params['query'] ?? ''));
         $preview = mb_substr(preg_replace('/\s+/', ' ', $query), 0, 80);
         $suffix = $schema !== '' ? " on $schema" : '';

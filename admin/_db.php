@@ -5,19 +5,12 @@
  */
 declare (strict_types = 1);
 
+require_once __DIR__.'/_connection.php';
+
 $cfg = require __DIR__.'/../config.php';
-$db = $cfg['db'];
 
 try {
-    $pdo = new PDO(
-        "mysql:host={$db['host']};port={$db['port']};dbname={$db['dbname']};charset={$db['charset']}",
-        $db['user'],
-        $db['pass'],
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-        ]
-    );
+    $pdo = admin_database_connection($cfg['db']);
 } catch (PDOException $e) {
     die('<div style="color:red;padding:20px">❌ DB Error: '.htmlspecialchars($e->getMessage()).'</div>');
 }
@@ -55,14 +48,6 @@ function exec_q(PDO $pdo, string $sql, array $params = []): int
     $st = $pdo->prepare($sql);
     $st->execute($params);
     return $st->rowCount();
-}
-
-/**
- * @param mixed $v
- */
-function h(mixed $v): string
-{
-    return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 /**

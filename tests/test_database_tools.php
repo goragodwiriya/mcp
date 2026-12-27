@@ -164,10 +164,11 @@ foreach ($dispatcher->listTools() as $definition) {
     $toolDefinitions[$definition['name']] = $definition;
 }
 foreach ([
-    'db_list_tables' => ['profile'],
-    'db_describe_table' => ['profile', 'table'],
-    'db_query' => ['profile', 'query'],
-    'db_explain' => ['profile', 'query']
+    'db_list_schemas' => [],
+    'db_list_tables' => [],
+    'db_describe_table' => ['table'],
+    'db_query' => ['query'],
+    'db_explain' => ['query']
 ] as $toolName => $requiredFields) {
     // schema ไม่อยู่ใน required — resolveSchema() fallback เป็น profile['dbname'] ได้เมื่อไม่ระบุ
     $required = $toolDefinitions[$toolName]['inputSchema']['required'] ?? [];
@@ -278,6 +279,97 @@ try {
     assert_true('ควร throw error', false, 'blocked profile ไม่ควรใช้งานได้');
 } catch (Throwable $e) {
     assert_true('throw error สำหรับ blocked database', str_contains($e->getMessage(), 'blocked'), $e->getMessage());
+}
+
+echo "\n=== Automatic local discovery, project selection and MySQL permissions ===\n";
+$automatic = $testConfig;
+unset($automatic['db_tools']['profiles']);
+$automatic['db_tools']['default_limit'] = 100;
+$automatic['db_tools']['max_limit'] = 2;
+$local = new Dispatcher($pdoKb, $automatic);
+$catalog = call_json($local, 'db_list_schemas', []);
+assert_true('profile local ทำงานโดยไม่มี config เพิ่ม', $catalog['profile'] === 'local');
+assert_true('ซ่อนฐานภายในและฐานระบบ', array_intersect(
+    [$kbTestDb, 'mysql', 'sys', 'performance_schema', 'information_schema'], array_column($catalog['schemas'], 'name')
+) === []);
+$fresh = 'mcp_new_'.bin2hex(random_bytes(6));
+$pdoRoot->exec("CREATE DATABASE `$fresh`");
+try {
+    assert_true('พบฐานที่สร้างใหม่ใน dispatcher เดิม', in_array($fresh, array_column(call_json($local, 'db_list_schemas', [])['schemas'], 'name'), true));
+} finally {
+    $pdoRoot->exec("DROP DATABASE `$fresh`");
+}
+assert_true('หลังลบฐาน รายชื่ออัปเดตทันที', !in_array($fresh, array_column(call_json($local, 'db_list_schemas', [])['schemas'], 'name'), true));
+
+call_text($local, 'project_remember', ['project' => 'shop', 'key' => 'db_name', 'value' => $appTestDb]);
+call_text($local, 'project_context', ['project' => 'shop']);
+$bounded = call_json($local, 'db_query', ['query' => 'SELECT id FROM users ORDER BY id LIMIT 90000']);
+assert_true('ใช้ฐานประจำ project และบังคับ max_limit กับ SQL LIMIT', $bounded['schema'] === $appTestDb
+    && $bounded['limit'] === 2 && $bounded['row_count'] === 2 && $bounded['truncated']);
+assert_true('ระบุฐานอื่นทับฐานประจำได้', call_json($local, 'db_list_tables', ['database' => $reportingTestDb])['schema'] === $reportingTestDb);
+assert_true('DESCRIBE บังคับ limit', call_json($local, 'db_query', ['query' => 'DESCRIBE users'])['truncated']);
+assert_true('จำนวนแถวพอดี limit', !call_json($local, 'db_query', ['query' => 'SELECT id FROM users LIMIT 2'])['truncated']);
+call_text($local, 'project_context', ['project' => 'no_database']);
+try {
+    call_text($local, 'db_list_tables', []);
+    assert_true('ล้างฐานเดิมเมื่อเปลี่ยนโปรเจกต์', false);
+} catch (InvalidArgumentException $e) {
+    assert_true('ชี้ให้เลือกฐานเมื่อโปรเจกต์ใหม่ไม่มี db_name', str_contains($e->getMessage(), 'db_list_schemas'));
+}
+$explicit = call_json($local, 'db_query', ['project' => 'shop', 'query' => 'SELECT CURRENT_USER() AS login']);
+assert_true('SQL ใช้บัญชี reader แยกจากบัญชี KB', str_starts_with($explicit['rows'][0]['login'], 'mcp_ro_'));
+$reader = $pdoKb->prepare('SELECT username, password FROM mcp_database_readers WHERE schema_name = ?');
+$reader->execute([$appTestDb]);
+[$username, $password] = $reader->fetch(PDO::FETCH_NUM);
+$readerPdo = new PDO($appDsn, $username, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+try {
+    $readerPdo->exec("INSERT INTO users(email, status) VALUES ('fixture@example.com', 'test')");
+    assert_true('MySQL ปฏิเสธ write ด้วย grants ของ reader', false);
+} catch (PDOException $e) {
+    assert_true('MySQL ปฏิเสธ write ด้วย grants ของ reader', ($e->errorInfo[1] ?? null) === 1142);
+}
+$readerPdo = null;
+$explicitConfig = $automatic;
+$explicitConfig['db_tools']['profiles'] = ['reader' => [
+    'host' => $config['db']['host'], 'port' => $config['db']['port'],
+    'dbname' => $appTestDb, 'user' => $username, 'pass' => $password
+]];
+$custom = new Dispatcher($pdoKb, $explicitConfig);
+assert_true('profile ที่มี SELECT grants เดิมยังใช้ได้', call_json($custom, 'db_query', ['query' => 'SELECT id FROM users'])['row_count'] === 2);
+
+$explicitConfig['db_tools']['profiles']['reader']['allowed_schemas'] = [$appTestDb, $reportingTestDb];
+$scoped = new Dispatcher($pdoKb, $explicitConfig);
+assert_true('รายการฐานของ profile แสดงเฉพาะฐานที่ MySQL อนุญาตจริง',
+    array_column(call_json($scoped, 'db_list_schemas', [])['schemas'], 'name') === [$appTestDb]);
+
+echo "\n=== db_query log privacy ===\n";
+require_once __DIR__.'/../tools/request_log.php';
+$session = bin2hex(random_bytes(16));
+foreach ([
+    ['SELECT email FROM users ORDER BY id', 'ok', 2],
+    ['SELECT email FROM users WHERE 1 = 0', 'ok', 0],
+    ['SELECT unknown_private_column FROM users', 'error', null]
+] as [$sql, $status, $expectedRows]) {
+    $args = ['project' => 'shop', 'query' => $sql];
+    $error = null;
+    try {
+        $result = $local->callTool('db_query', $args, $stats);
+    } catch (PDOException $e) {
+        $error = $e->getMessage();
+        $result = ['content' => [['type' => 'text', 'text' => $error]], 'isError' => true];
+    }
+    assert_true('client receives query result or original error', ($error === null) === ($status === 'ok')
+        && str_contains($result['content'][0]['text'], $error === null ? $sql : 'unknown_private_column'));
+    logMcpRequest($pdoKb, $session, 'tools/call', 'db_query', $args, $result, 7, $status, $error, 'test', '1', $stats);
+    $log = $pdoKb->query('SELECT * FROM mcp_request_log ORDER BY id DESC LIMIT 1')->fetch();
+    assert_true('persist only resolved schema and returned row count, including failures',
+        json_decode($log['request_params'], true) === ['schema' => $appTestDb]
+        && json_decode($log['response_data'], true) === ['row_count' => $expectedRows]
+        && $log['error_msg'] === null && $log['status'] === $status && (int) $log['duration_ms'] === 7);
+}
+
+foreach ($pdoKb->query('SELECT username, account_host FROM mcp_database_readers')->fetchAll(PDO::FETCH_NUM) as [$user, $host]) {
+    $pdoRoot->exec('DROP USER IF EXISTS '.$pdoRoot->quote($user).'@'.$pdoRoot->quote($host));
 }
 
 $pdoRoot->exec("DROP DATABASE IF EXISTS `{$reportingTestDb}`");

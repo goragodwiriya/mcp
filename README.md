@@ -31,11 +31,10 @@ cp config.example.php config.php
 `config.php` เป็นไฟล์ local-only สำหรับข้อมูลลับและถูกตั้งใจให้ ignore ตอน publish
 ให้ใช้ `config.example.php` เป็นต้นแบบสำหรับคนที่ clone โปรเจ็คจาก GitHub
 
-ถ้าต้องการให้ AI อ่านฐานข้อมูลอื่นผ่าน MCP server ตัวเดียวกัน ให้เพิ่ม read-only profiles ใน `db_tools.profiles`
-และควรใช้ DB user ที่มีสิทธิ์อ่านอย่างเดียวเท่านั้น
-
-ถ้าต้องการให้ profile เดียวเห็นทุก database ที่ DB user นั้นเข้าถึงได้ ให้เปิด `allow_all_databases => true`
-แล้วเลือก schema/database ตอนใช้งานผ่าน tool หรือหน้า admin
+เมื่อฐานความรู้ของ MCP ใช้ MySQL/MariaDB ในเครื่อง เรียก `db_list_schemas()` ได้ทันที
+แล้วส่งชื่อฐานใน `database` เช่น `db_list_tables(database="sales")` ฐานที่สร้างใหม่จะเห็นได้ในการเรียกครั้งถัดไป
+หากมี profiles อยู่แล้ว ระบบใช้ profile ในเครื่องที่เปิด `allow_all_databases` ตัวแรก หรือ profile ในเครื่องตัวแรกตามลำดับใน config
+หากเพิ่ม profile ของเครื่องอื่นไว้ ยังเรียกฐานในเครื่องได้ตามเดิม และเลือกเครื่องอื่นด้วย `profile`
 
 ถ้าต้องการให้ AI อ่านไฟล์จาก workspace ผ่าน `file_context_*` ให้ตั้ง `file_context.allowed_paths`
 เป็น absolute paths ที่อนุญาตเท่านั้น
@@ -382,10 +381,10 @@ AI rewrite เป็น optional:
 |------|-------------|
 | `db_list_profiles` | ดูรายชื่อ database profiles ที่อนุญาต |
 | `db_list_schemas` | ดูรายการ schema/database ที่ profile นั้นเข้าถึงได้ |
-| `db_list_tables` | ดู tables ใน schema ของ profile โดยระบุ schema/database ทุกครั้ง |
-| `db_describe_table` | ดู columns ของ table โดยระบุ schema/database ทุกครั้ง |
-| `db_query` | รัน `SELECT` / `SHOW` / `DESCRIBE` แบบ read-only พร้อม limit และระบุ schema/database ทุกครั้ง |
-| `db_explain` | ดู execution plan ของ `SELECT` พร้อมระบุ schema/database ทุกครั้ง |
+| `db_list_tables` | ดู tables ใน schema ของ profile โดยเลือกฐานด้วย database หรือ db_name ของโปรเจกต์ |
+| `db_describe_table` | ดู columns ของ table โดยเลือกฐานด้วย database หรือ db_name ของโปรเจกต์ |
+| `db_query` | รัน `SELECT` / `SHOW` / `DESCRIBE` แบบ read-only พร้อม limit โดยเลือกฐานด้วย database หรือ db_name ของโปรเจกต์ |
+| `db_explain` | ดู execution plan ของ `SELECT` ในฐานที่เลือก |
 
 ### 📥 Document Ingestion
 | Tool | Description |
@@ -405,10 +404,10 @@ AI rewrite เป็น optional:
 "import directory ./docs/Kotchasan.docs แบบ *.md scope_type=framework scope_name=Kotchasan area=docs kind=reference confidence=doc-based"
 
 # ดู tables ใน application DB
-"db_list_tables profile=app"
+"db_list_tables database=app_db"
 
-# ดู database ทั้งหมดที่ profile all-db เข้าถึงได้
-"db_list_schemas profile=all-db"
+# ดูฐานข้อมูลในเครื่อง
+"db_list_schemas"
 
 # อ่านข้อมูลแบบจำกัดจำนวนแถว
 "db_query profile=app schema=app_db query=SELECT id,name,email FROM users ORDER BY id DESC limit=50"
@@ -503,14 +502,17 @@ AI rewrite เป็น optional:
 
 ## Database tools: ขอบเขตความปลอดภัย
 
-- database tools ใช้ได้เฉพาะ profile ที่ระบุไว้ใน `config.php`
-- รองรับ profile แบบ `allow_all_databases => true` เพื่อค้นหา database ที่ user นั้นเข้าถึงได้ทั้งหมด
-- server จะ block ฐาน `mcp_kb` ของตัวเองอัตโนมัติ เว้นแต่แก้ logic เอง
-- อนุญาตเฉพาะ `SELECT`, `SHOW`, `DESCRIBE`, `DESC` และ `EXPLAIN`
-- ถ้า query ไม่มี `LIMIT` server จะเติม limit ให้เองสำหรับ `SELECT` และ `SHOW`
-- ไม่รองรับ multi-statement และจะปฏิเสธคำสั่ง write เช่น `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`
-- ควรใช้ read-only DB account แยกจาก account ของ application ปกติ
-- ถ้า profile ไม่มี default `dbname` และเปิด `allow_all_databases` จะต้องระบุ `schema` ตอน query/explain โดยสามารถส่ง alias เป็น `database` หรือ `databaseOrSchemaName` ได้
+- เครื่องมือฐานข้อมูลใช้ MySQL/MariaDB instance ที่เชื่อมต่ออยู่ เมื่อเว้น profiles และฐานความรู้อยู่บน loopback ระบบจะสร้าง profile `local` ให้อัตโนมัติ
+- ระบบซ่อนฐานความรู้ ฐานระบบ และชื่อใน `blocked_databases` จากรายการ และตรวจชื่อฐานที่เลือกทุกครั้ง
+- เมื่อใช้ข้อมูลล็อกอินเดียวกับฐานความรู้ในเครื่อง MCP ใช้บัญชีหลักเฉพาะค้นหารายชื่อและจัดเตรียมบัญชีอ่าน เมื่อเปิดฐานงานครั้งแรก ระบบสร้างบัญชี MySQL `mcp_ro_…` ผูกกับ loopback และให้ `SELECT` เฉพาะฐานนั้น บัญชีนี้ใช้ซ้ำใน session ถัดไป การ query ข้ามฐานต้องแยกเรียกตามฐาน
+- บัญชีหลักต้องสร้างตารางในฐานความรู้ สร้าง user และให้สิทธิ์ SELECT บนฐานที่เลือกได้ เก็บ credentials ของ reader ในตาราง `mcp_database_readers` ภายในฐานความรู้ ควรจำกัดการเข้าถึงตารางนี้และ backup เมื่อเลิกใช้ ให้ผู้ดูแลลบบัญชี MySQL ที่ตรงกับ username/account_host ในตารางก่อนลบแถวนั้นหรือฐานความรู้
+- ใช้ profile แยกได้เมื่อมีบัญชีอ่านอยู่แล้วหรือใช้ MySQL เครื่องอื่น ให้สิทธิ์อ่านโดยตรงเฉพาะฐานที่ต้องการเปิด เพราะ SQL อ้างอิงข้ามฐานได้ตาม MySQL grants โปรไฟล์ที่ใช้ role หรือมีสิทธิ์เขียนจะถูกปฏิเสธ
+- `project_context` หรือ `project_bootstrap` เลือกโปรเจกต์สำหรับ MCP session นั้น เก็บฐานประจำด้วย `project_remember(project="shop", key="db_name", value="sales")` หรือส่ง `project="shop"` เฉพาะการเรียก ให้ชื่อฐานที่ระบุโดยตรงมาก่อนเสมอ หากระบุ `profile` โดยตรง จะใช้ `dbname` ของ profile นั้นก่อนโปรเจกต์ของ session
+- `db_query` รองรับ SELECT, SHOW, DESCRIBE และ DESC แบบคำสั่งเดียว โดยจำกัดแถวตาม `limit` และ `max_limit` แม้ SQL จะใส่ LIMIT มาเอง ใช้ `db_explain` เพื่อดูแผนของ SELECT
+- สำหรับ `db_query` รายการใหม่ใน `mcp_request_log` เก็บชื่อฐานที่เลือกได้ จำนวนแถวที่ส่งกลับ ระยะเวลาของคำขอ และสถานะ พร้อมข้อมูล session ตามปกติ ค่า `null` หมายถึงขั้นนั้นยังไม่สำเร็จ SQL, แถวข้อมูล และข้อความผิดพลาดฉบับเต็มส่งให้ client ที่เรียกเท่านั้น การเปลี่ยนนี้มีผลกับรายการใหม่
+- หน้า Admin → Health ตรวจการเชื่อมต่อฐานความรู้และแสดงฐานที่ MCP เห็นใน profile ที่เลือก กด **ทดสอบการอ่าน** บนฐานที่ต้องการเพื่อยืนยันว่าบัญชีอ่านเปิดได้จริงด้วย `SELECT DATABASE()` การดูรายชื่ออย่างเดียวไม่สร้างบัญชีอ่าน
+
+
 
 และจะให้ความสำคัญกับ confidence ที่ยืนยันมากกว่า เช่น `runtime-verified` และ `source-validated` ก่อน raw reference chunks.
 
