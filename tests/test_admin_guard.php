@@ -46,6 +46,16 @@ foreach (glob(__DIR__.'/../admin/[!_]*.php') as $file) {
     if ($forms > 0) {
         check(basename($file)." มี csrf_field ครบ $forms ฟอร์ม", substr_count($source, 'csrf_field()') === $forms);
     }
+    // HTML ซ้อนฟอร์มไม่ได้: เบราว์เซอร์รวม input ของฟอร์มในเข้ากับฟอร์มนอก ทำให้ลบผิดรายการ
+    preg_match_all('/<(\/?)form\b/i', $source, $tags);
+    $depth = $deepest = 0;
+    foreach ($tags[1] as $slash) {
+        $depth += $slash === '' ? 1 : -1;
+        $deepest = max($deepest, $depth);
+    }
+    if ($tags[0]) {
+        check(basename($file).' ไม่มีฟอร์มซ้อนกัน', $deepest === 1 && $depth === 0);
+    }
     if (str_contains($source, 'layout_head(')) {
         $layout = strpos($source, '/_layout.php');
         $input = strpos($source, '$_POST');

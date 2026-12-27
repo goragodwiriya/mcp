@@ -99,6 +99,7 @@ layout_head('Snippets', 'snippets.php');
   </form>
 
   <!-- bulk bar -->
+  <!-- ปิดฟอร์มก่อนตาราง เพราะแต่ละแถวมีฟอร์มของตัวเองและ HTML ซ้อนฟอร์มไม่ได้ · checkbox ผูกด้วย form="bulk-form" -->
   <form method="post" id="bulk-form">
     <?php echo csrf_field();?>
     <input type="hidden" name="action" value="bulk_delete">
@@ -106,6 +107,7 @@ layout_head('Snippets', 'snippets.php');
       <span>เลือก <strong id="bulk-count">0</strong> รายการ</span>
       <button class="btn btn-danger btn-sm" type="submit" onclick="return confirm('ลบ snippets ที่เลือก?')">🗑 ลบที่เลือก</button>
     </div>
+  </form>
 
     <div class="card">
       <div class="card-header">
@@ -127,7 +129,7 @@ layout_head('Snippets', 'snippets.php');
         <tbody>
         <?php foreach ($rows as $r): ?>
         <tr>
-          <td><input type="checkbox" name="ids[]" value="<?= $r['id'] ;?>"></td>
+          <td><input type="checkbox" name="ids[]" form="bulk-form" value="<?= $r['id'] ;?>"></td>
           <td class="mono"><?= $r['id'] ;?></td>
           <td style="max-width:320px">
             <a href="snippets.php?view=<?= $r['id'] ;?>&<?= http_build_query(['q'=>$search,'lang'=>$lang_f,'page'=>$page]) ;?>"
@@ -164,7 +166,6 @@ layout_head('Snippets', 'snippets.php');
         </tbody>
       </table>
     </div>
-  </form>
 
   <div style="margin-top:12px;display:flex;justify-content:flex-end">
     <?php render_pagination($pg['page'], $pg['pages'], $base_url); ?>

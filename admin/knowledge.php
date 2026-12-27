@@ -595,14 +595,16 @@
   </form>
 
   <!-- bulk action bar (hidden until checkbox checked) -->
+  <!-- ปิดฟอร์มก่อนตาราง เพราะแต่ละแถวมีฟอร์มของตัวเองและ HTML ซ้อนฟอร์มไม่ได้ · checkbox ผูกด้วย form="bulk-form" -->
   <form method="post" id="bulk-form">
     <?php echo csrf_field();?>
     <input type="hidden" name="action" value="bulk_delete">
     <div id="bulk-bar" style="display:none;background:#fff4e5;border:1px solid #ffd591;border-radius:6px;padding:10px 16px;margin-bottom:12px;align-items:center;gap:12px">
       <span>เลือก <strong id="bulk-count">0</strong> รายการ</span>
       <button class="btn btn-danger btn-sm" type="submit" onclick="return confirm('ลบรายการที่เลือกทั้งหมด?')">🗑 ลบที่เลือก</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAll(document.querySelector('input[name=all]'))">ยกเลิก</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="const all=document.querySelector('input[name=all]');all.checked=false;toggleAll(all)">ยกเลิก</button>
     </div>
+  </form>
 
     <!-- table -->
     <div class="card">
@@ -630,7 +632,7 @@
         <tbody>
         <?php foreach ($rows as $r): ?>
         <tr>
-          <td><input type="checkbox" name="ids[]" value="<?php echo $r['id'];?>"></td>
+          <td><input type="checkbox" name="ids[]" form="bulk-form" value="<?php echo $r['id'];?>"></td>
           <td class="mono"><?php echo $r['id'];?></td>
           <td style="max-width:280px">
             <a href="knowledge.php?view=<?php echo $r['id'];?>&<?php echo http_build_query(['q'=>$search,'tag'=>$tag_f,'source'=>$source_f,'page'=>$page]);?>"
@@ -693,7 +695,6 @@
         </tbody>
       </table>
     </div>
-  </form>
 
   <div style="margin-top:12px;display:flex;justify-content:flex-end">
     <?php render_pagination($pg['page'], $pg['pages'], $base_url); ?>
