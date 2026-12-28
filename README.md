@@ -134,9 +134,13 @@ tool ในกลุ่มที่ปิดจะไม่ถูก list แล
 
 ## พฤติกรรมฝั่ง MCP protocol
 
-- **Server instructions** — ตอน `initialize` server จะส่ง `instructions` สอน AI client
-  ว่าควรเรียก tool ไหนเมื่อไหร่ (activate โปรเจกต์ก่อน, ค้น knowledge ก่อนตอบ,
-  บันทึก handoff ก่อนจบงาน ฯลฯ) โดยไม่ต้องตั้ง system prompt เอง
+- **Server instructions** — ตอน `initialize` server ส่ง `instructions` ให้ AI client ทุกตัวเหมือนกัน
+  ประกอบด้วยกฎแกน (entry `00 Core` ใน scope `operations:Agent Rules`), สารบัญกฎทุกข้อพร้อม id และ workflow ย่อ
+  รวมต้องไม่เกิน 4,000 ตัวอักษร เพราะบาง client ตัดข้อความยาวโดยไม่แจ้ง (Claude Code ตัดที่ 4,096)
+- **กฎฉบับเต็ม** — `project_context` และ `project_bootstrap` แนบกฎทุกข้อต่อท้าย จบด้วย `=== END AGENT RULES (N)`
+  ส่ง `include_rules=false` เมื่ออ่านแล้วใน session เดียวกัน เนื้อกฎไม่ถูกเก็บลง `mcp_request_log`
+- **เพิ่มหรือแก้กฎ** — แก้ที่ KB จากหน้า admin หรือ `knowledge_update` ถ้าเป็นข้อห้ามหรือขั้นตอนบังคับให้ใส่ใน `00 Core` ด้วย
+  แล้วรัน `php tests/test_server_protocol.php` เทสต์จะล้มเมื่อข้อความยาวเกินหรือมีกฎที่ไปไม่ถึง client
 - **Tool annotations** — ทุก tool มี `readOnlyHint`/`destructiveHint` เพื่อให้ client
   ลดการถาม confirm สำหรับ tool อ่านอย่างเดียว และเตือนก่อนใช้ tool ที่ลบข้อมูล/เขียนไฟล์/รันโค้ด
 - **Version negotiation** — รองรับ protocol `2024-11-05`, `2025-03-26`, `2025-06-18`
@@ -325,7 +329,7 @@ AI rewrite เป็น optional:
 
 เครื่องมือส่ง JSON ใน text content และรันแบบอ่านอย่างเดียว จำกัด 60 วินาทีและ 8 MB ต่อครั้ง ผลตรวจที่มี warning คืน `ok=false` พร้อม `issues` ส่วน `isError=true` หมายถึงเรียกเครื่องมือไม่สำเร็จ อ่านผลต่อด้วย `offset` และ `limit` (เริ่มที่ 200 สูงสุด 1000) จนครบ `total` ตัวตรวจฟอร์มและเส้นทางใช้ข้อมูลที่ระบุใน HTML และ PHP จึงควรทบทวน hint ก่อนแก้ไข
 
-เมื่อเปิดกลุ่มนี้ MCP จะส่ง workflow ใน `initialize` ให้ AI ออกแบบจากข้อมูลโปรเจ็ค ตรวจงาน และแก้ซ้ำสูงสุดสามรอบ การแก้โค้ดและรันทดสอบขึ้นกับเครื่องมือและสิทธิ์ของ AI client
+เมื่อเปิดกลุ่มนี้ MCP จะส่ง workflow ย่อใน `initialize` และฉบับเต็มใน `project_context` ให้ AI ออกแบบจากข้อมูลโปรเจ็ค ตรวจงาน และแก้ซ้ำสูงสุดสามรอบ การแก้โค้ดและรันทดสอบขึ้นกับเครื่องมือและสิทธิ์ของ AI client
 
 ### 🧪 Runtime Feedback
 | Tool | Description |

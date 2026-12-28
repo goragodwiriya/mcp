@@ -51,6 +51,14 @@ $requests = [
             'scope_type' => 'framework',
             'scope_name' => 'BogusFramework'
         ]
+    ]],
+    // response 9-10: กฎจริงใน KB ต้องไปถึง client ครบ
+    ['jsonrpc' => '2.0', 'id' => 9, 'method' => 'tools/call', 'params' => [
+        'name' => 'knowledge_list',
+        'arguments' => ['scope_type' => 'operations', 'scope_name' => 'Agent Rules', 'limit' => 100]
+    ]],
+    ['jsonrpc' => '2.0', 'id' => 10, 'method' => 'tools/call', 'params' => [
+        'name' => 'project_context', 'arguments' => ['project' => 'protocol-test']
     ]]
 ];
 fwrite($pipes[0], "\"invalid-request\"\n"); // response 0: invalid JSON-RPC
@@ -82,7 +90,7 @@ function protocol_check(string $label, bool $condition, string $details = ''): v
 
 protocol_check('server exits successfully', $exitCode === 0, $stderr);
 protocol_check('invalid JSON-RPC request returns -32600', isset($responses[0]['error']['code']) && $responses[0]['error']['code'] === -32600);
-protocol_check('notifications produce no response', count($responses) === 9, 'responses='.count($responses));
+protocol_check('notifications produce no response', count($responses) === 11, 'responses='.count($responses));
 protocol_check('invalid params returns -32602', isset($responses[1]['error']['code']) && $responses[1]['error']['code'] === -32602);
 protocol_check('valid ping returns empty result', ($responses[2]['result'] ?? null) === []);
 protocol_check('missing jsonrpc returns -32600', isset($responses[3]['error']['code']) && $responses[3]['error']['code'] === -32600);
@@ -113,6 +121,35 @@ protocol_check('unknown tool returns -32602 protocol error', isset($responses[7]
 $toolError = $responses[8]['result'] ?? [];
 protocol_check('tool runtime error returns isError result', ($toolError['isError'] ?? false) === true
     && str_contains($toolError['content'][0]['text'] ?? '', 'Error'), json_encode($responses[8] ?? null, JSON_UNESCAPED_UNICODE));
+
+// กฎตกหล่นเคยเกิดเงียบ ๆ (2026-12-28: 4 จาก 13 ข้อไม่ถึง client ไหนเลย) จึงตรวจกับ KB จริง
+require_once __DIR__.'/../tools/agent_rules.php';
+$instructions = (string) ($init['instructions'] ?? '');
+$listed = $responses[9]['result']['content'][0]['text'] ?? '';
+$context = $responses[10]['result']['content'][0]['text'] ?? '';
+preg_match_all('/^\s*#(\d+) (.+?) — operations:Agent Rules/mu', $listed, $matches, PREG_SET_ORDER);
+if ($matches === []) {
+    echo "  SKIP: KB นี้ยังไม่มีกฎใน operations:Agent Rules\n";
+} else {
+    $chars = mb_strlen($instructions);
+    protocol_check('instructions fit every client ('.$chars.'/'.AGENT_INSTRUCTIONS_MAX_CHARS.' chars)',
+        $chars <= AGENT_INSTRUCTIONS_MAX_CHARS, 'ย่อกฎ "00 Core" ใน KB ให้สั้นลง');
+    $notIndexed = $notInContext = [];
+    foreach ($matches as [, $ruleId, $title]) {
+        if (str_starts_with($title, AGENT_RULES_CORE_PREFIX)) {
+            continue;
+        }
+        if (!str_contains($instructions, '#'.$ruleId)) {
+            $notIndexed[] = $title;
+        }
+        if (!str_contains($context, "(#$ruleId)\n")) {
+            $notInContext[] = $title;
+        }
+    }
+    protocol_check('every active rule is announced at initialize', $notIndexed === [], implode(', ', $notIndexed));
+    protocol_check('project_context returns every active rule', $notInContext === []
+        && str_contains($context, AGENT_RULES_FULL_END), implode(', ', $notInContext));
+}
 
 echo "\nผลการทดสอบ: ผ่าน $pass | ล้มเหลว $fail | รวม ".($pass + $fail)."\n";
 exit($fail > 0 ? 1 : 0);

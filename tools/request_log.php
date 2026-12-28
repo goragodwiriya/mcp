@@ -1,6 +1,8 @@
 <?php
 declare (strict_types = 1);
 
+require_once __DIR__.'/agent_rules.php';
+
 /**
  * Write one MCP request/response record to mcp_request_log.
  * All errors are suppressed — logging must never crash the server.
@@ -27,6 +29,10 @@ function logMcpRequest(
             $errorMsg = null;
         } elseif ($method === 'tools/call' && isset($response['content'][0]['text'])) {
             $rawText = $response['content'][0]['text'];
+            if (in_array($toolName, ['project_context', 'project_bootstrap'], true)) {
+                $rawText = agentRulesStrip((string) $rawText);
+                $response['content'][0]['text'] = $rawText;
+            }
             if (strlen($rawText) > 60000) {
                 $response = [
                     'content' => [['type' => 'text',

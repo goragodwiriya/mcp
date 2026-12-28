@@ -5,6 +5,7 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/agent_rules.php';
 require_once __DIR__.'/handoff.php';
 
 class ProjectTools
@@ -66,7 +67,7 @@ class ProjectTools
             ],
             [
                 'name' => 'project_context',
-                'description' => 'ดึง context แบบ summary-first สำหรับโปรเจกต์จาก memory, knowledge, session digests และ recent activity',
+                'description' => 'เรียกก่อนเริ่มงานในโปรเจกต์ทุกครั้ง: คืนกฎฉบับเต็มที่ต้องทำตาม พร้อม context แบบ summary-first จาก memory, knowledge, session digests และ recent activity',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -74,14 +75,15 @@ class ProjectTools
                         'framework' => ['type' => 'string', 'description' => 'เช่น Kotchasan หรือ Now.js (optional)'],
                         'knowledge_limit' => ['type' => 'integer', 'description' => 'จำนวน knowledge highlights ต่อ section (default 4)'],
                         'digest_limit' => ['type' => 'integer', 'description' => 'จำนวน digests ล่าสุด (default 2)'],
-                        'activity_limit' => ['type' => 'integer', 'description' => 'จำนวน activity ล่าสุด (default 4)']
+                        'activity_limit' => ['type' => 'integer', 'description' => 'จำนวน activity ล่าสุด (default 4)'],
+                        'include_rules' => ['type' => 'boolean', 'description' => 'แนบกฎฉบับเต็มทุกข้อ (default true) — ส่ง false เมื่ออ่านแล้วใน session นี้']
                     ],
                     'required' => ['project']
                 ]
             ],
             [
                 'name' => 'project_bootstrap',
-                'description' => 'สรุป context เริ่มต้นของโปรเจกต์จาก global memory, project memory, knowledge, session digests และ recent activity',
+                'description' => 'เริ่มงานกับโปรเจกต์ที่ KB ยังไม่รู้จัก: คืนกฎฉบับเต็มที่ต้องทำตาม พร้อม context จาก global memory, project memory, knowledge, session digests และ recent activity',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -91,7 +93,8 @@ class ProjectTools
                         'recent_digest_limit' => ['type' => 'integer', 'description' => 'จำนวน digests ล่าสุด (default 3)'],
                         'recent_activity_limit' => ['type' => 'integer', 'description' => 'จำนวน activity ล่าสุด (default 8)'],
                         'include_recent_digests' => ['type' => 'boolean', 'description' => 'รวม recent session digests หรือไม่ (default true)'],
-                        'include_recent_activity' => ['type' => 'boolean', 'description' => 'รวม recent activity จาก mcp logs หรือไม่ (default true)']
+                        'include_recent_activity' => ['type' => 'boolean', 'description' => 'รวม recent activity จาก mcp logs หรือไม่ (default true)'],
+                        'include_rules' => ['type' => 'boolean', 'description' => 'แนบกฎฉบับเต็มทุกข้อ (default true) — ส่ง false เมื่ออ่านแล้วใน session นี้']
                     ],
                     'required' => ['project']
                 ]
@@ -247,9 +250,11 @@ class ProjectTools
             $sections[] = $this->formatProjectMemorySection("Project memory: '$project'", $projectMemory);
         }
 
+        // กฎฉบับเต็มแนบท้ายอยู่แล้ว ไม่ให้ตัวอย่างสั้น ๆ ของกฎมากินที่ของ operations ข้ออื่น
         $operationsRows = $this->fetchKnowledgeHighlights(
-            "scope_type = ? AND status = 'active' AND kind IN ('canonical','pattern','runbook','gotcha')",
-            ['operations'],
+            "scope_type = ? AND (scope_name IS NULL OR scope_name <> ?)
+             AND status = 'active' AND kind IN ('canonical','pattern','runbook','gotcha')",
+            [AGENT_RULES_SCOPE_TYPE, AGENT_RULES_SCOPE_NAME],
             $knowledgeLimit
         );
         if (!empty($operationsRows)) {
@@ -308,10 +313,10 @@ class ProjectTools
         }
 
         if (empty($sections)) {
-            return $out."\n\nยังไม่มี context ที่เกี่ยวข้อง";
+            return $out."\n\nยังไม่มี context ที่เกี่ยวข้อง".$this->rulesSection($args);
         }
 
-        return $out."\n\n".implode("\n\n", $sections);
+        return $out."\n\n".implode("\n\n", $sections).$this->rulesSection($args);
     }
 
     /**
@@ -394,10 +399,25 @@ class ProjectTools
         $policy = 'โหมดนี้สรุปจาก memory, knowledge, digests และ activity ล่าสุด โดยไม่ดึง transcript จาก MCP database';
 
         if (empty($sections)) {
-            return $out."\n\n$policy\n\nยังไม่มี context ที่เกี่ยวข้อง";
+            return $out."\n\n$policy\n\nยังไม่มี context ที่เกี่ยวข้อง".$this->rulesSection($args);
         }
 
-        return $out."\n\n$policy\n\n".implode("\n\n", $sections);
+        return $out."\n\n$policy\n\n".implode("\n\n", $sections).$this->rulesSection($args);
+    }
+
+    /**
+     * กฎฉบับเต็มต่อท้าย context — initialize ส่งได้แค่ฉบับย่อเพราะบาง client ตัดข้อความยาว
+     *
+     * @param array $args
+     */
+    private function rulesSection(array $args): string
+    {
+        if (array_key_exists('include_rules', $args) && !$args['include_rules']) {
+            return '';
+        }
+        $rules = agentRulesFull($this->pdo);
+
+        return $rules === '' ? '' : "\n\n".$rules;
     }
 
     /**
