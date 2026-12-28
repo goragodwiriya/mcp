@@ -5,6 +5,8 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/knowledge_revisions.php';
+
 class KnowledgeTools
 {
     private array $defaults;
@@ -155,7 +157,9 @@ class KnowledgeTools
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'id' => ['type' => 'integer', 'description' => 'ID ของ knowledge entry']
+                        'id' => ['type' => 'integer', 'description' => 'ID ของ knowledge entry'],
+                        'history' => ['type' => 'boolean', 'description' => 'true = แสดงรายการฉบับเดิมก่อนแก้หรือลบ (optional)'],
+                        'revision' => ['type' => 'integer', 'description' => 'เลขฉบับเดิมที่ต้องการอ่าน (optional)']
                     ],
                     'required' => ['id']
                 ]
@@ -285,6 +289,13 @@ class KnowledgeTools
 
         $merged = array_merge($current, $args);
         $meta = $this->normalizeMetadata($merged);
+        $changed = array_filter(
+            KNOWLEDGE_REVISION_FIELDS,
+            static fn(string $field): bool => (string) ($meta[$field] ?? $merged[$field] ?? '') !== (string) ($current[$field] ?? '')
+        );
+        if (!empty($changed)) {
+            knowledgeKeepRevision($this->pdo, 'update', 'id = ?', [$id]);
+        }
         $stmt = $this->pdo->prepare(
             'UPDATE knowledge
              SET title = ?, content = ?, tags = ?, scope_type = ?, scope_name = ?, area = ?, kind = ?, confidence = ?, status = ?, source_type = ?, project_name = ?, last_verified_at = ?
@@ -322,6 +333,7 @@ class KnowledgeTools
             return "❌ ไม่พบ knowledge ID $id";
         }
 
+        knowledgeKeepRevision($this->pdo, 'update', "id = ? AND status <> 'deprecated'", [$id]);
         $stmt = $this->pdo->prepare(
             'UPDATE knowledge SET status = ?, confidence = COALESCE(?, confidence), last_verified_at = COALESCE(?, last_verified_at) WHERE id = ?'
         );
@@ -568,8 +580,9 @@ class KnowledgeTools
             return "❌ ไม่พบ knowledge ID $id";
         }
 
+        knowledgeKeepRevision($this->pdo, 'delete', 'id = ?', [$id]);
         $this->pdo->prepare('DELETE FROM knowledge WHERE id = ?')->execute([$id]);
-        return "🗑️ ลบ '{$row['title']}' (ID: $id) เรียบร้อย";
+        return "🗑️ ลบ '{$row['title']}' (ID: $id) เรียบร้อย (ดูฉบับเดิมด้วย knowledge_get id=$id history=true)";
     }
 
     /**
@@ -578,6 +591,10 @@ class KnowledgeTools
     private function get(array $args): string
     {
         $id = (int) $args['id'];
+        $revision = max(0, (int) ($args['revision'] ?? 0));
+        if ($revision > 0 || !empty($args['history'])) {
+            return knowledgeRevisionText($this->pdo, $id, $revision);
+        }
         $stmt = $this->pdo->prepare(
             'SELECT id, title, content, source, tags, scope_type, scope_name, area, kind, confidence, status, source_type, project_name, last_verified_at, chunk_index, chunk_total, created_at
              FROM knowledge WHERE id = ?'
@@ -632,6 +649,7 @@ class KnowledgeTools
             return "❌ ไม่พบ knowledge ที่มี source: $source";
         }
 
+        knowledgeKeepRevision($this->pdo, 'delete', 'source = ?', [$source]);
         $this->pdo->prepare('DELETE FROM knowledge WHERE source = ?')->execute([$source]);
         return "🗑️ ลบ knowledge ($count รายการ/chunks) ของ source '$source' เรียบร้อย";
     }

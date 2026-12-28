@@ -39,7 +39,11 @@ cp config.example.php config.php
 ถ้าต้องการให้ AI อ่านไฟล์จาก workspace ผ่าน `file_context_*` ให้ตั้ง `file_context.allowed_paths`
 เป็น absolute paths ที่อนุญาตเท่านั้น
 `import_file`, `import_directory` และหน้า Import ใช้รายการเดียวกัน ถ้าไม่ตั้งค่าไว้จะนำเข้าไม่ได้
-ส่วน `config.php` ของ MCP นำเข้าไม่ได้ทุกกรณี เพราะมีรหัสผ่านฐานข้อมูล
+
+ไฟล์ที่เก็บรหัสผ่านหรือคีย์อ่านและนำเข้าไม่ได้แม้อยู่ใต้ `allowed_paths` (`tools/secret_guard.php`) ได้แก่ `config.php` ของ MCP,
+`settings/database.php`, `settings/config.php`, `sftp.json`, `.env`, ไฟล์คีย์ และไฟล์ตั้งค่าอื่นที่มีรหัสผ่านเขียนไว้จริง
+ค่าของรหัสผ่านและคีย์ถูกแทนด้วย `[hidden]` ก่อนเก็บลง `mcp_request_log` การกันนี้ครอบเฉพาะ tool ของ MCP
+AI client ที่มีเครื่องมืออ่านไฟล์เองยังเปิดไฟล์เหล่านี้ได้
 
 หน้า `admin/` ไม่มี login จึงเปิดได้จากเครื่องนี้ผ่าน `http://localhost` หรือ `http://127.0.0.1` เท่านั้น
 ฟอร์ม `method="post"` ที่เพิ่มใหม่ต้องมี `<?php echo csrf_field();?>` และไฟล์นอก `admin/` เปิดผ่านเว็บไม่ได้
@@ -143,6 +147,8 @@ tool ในกลุ่มที่ปิดจะไม่ถูก list แล
   แล้วรัน `php tests/test_server_protocol.php` เทสต์จะล้มเมื่อข้อความยาวเกินหรือมีกฎที่ไปไม่ถึง client
 - **Tool annotations** — ทุก tool มี `readOnlyHint`/`destructiveHint` เพื่อให้ client
   ลดการถาม confirm สำหรับ tool อ่านอย่างเดียว และเตือนก่อนใช้ tool ที่ลบข้อมูล/เขียนไฟล์/รันโค้ด
+- **MySQL ล่ม** — ทุกครั้งที่ `initialize` สำเร็จ server เก็บสำเนากฎไว้ที่ `cache/agent_rules.json` (เปลี่ยนที่ได้ด้วย `rules_cache` ใน config)
+  ถ้าต่อฐานข้อมูลไม่ได้ จะส่งกฎจากสำเนานั้นพร้อมข้อความ `KB OFFLINE` และเหลือแค่ `project_context` จนกว่าจะเปิด session ใหม่
 - **Version negotiation** — รองรับ protocol `2024-11-05`, `2025-03-26`, `2025-06-18`
   โดย echo เวอร์ชันที่ client ขอถ้ารองรับ
 - **Tool errors** — error ระหว่างรัน tool ตอบเป็น result พร้อม `isError: true`
@@ -236,7 +242,7 @@ metadata สำคัญ:
 | `knowledge_report` | ดู metrics/coverage ของ KB เช่น curated vs reference, scope และ area |
 | `knowledge_list` | แสดงรายการพร้อม filter |
 | `knowledge_delete` | ลบ entry ตาม ID |
-| `knowledge_get` | ดู entry เต็ม ๆ ตาม ID |
+| `knowledge_get` | ดู entry เต็ม ๆ ตาม ID ใส่ `history=true` เพื่อดูรายการฉบับเดิมก่อนแก้หรือลบ และ `revision=<เลขฉบับ>` เพื่ออ่านฉบับนั้น |
 | `knowledge_link` | สร้าง relation ระหว่าง knowledge nodes |
 | `knowledge_related` | ดู outgoing links และ backlinks ของ node |
 | `knowledge_generate_article` | สร้างบทความจาก topic/tag แล้วบันทึกเป็น knowledge kind=article |
@@ -270,7 +276,7 @@ AI rewrite เป็น optional:
 | `project_forget` | ลบ key หรือโปรเจกต์ |
 | `project_context` | ดึง context แบบ summary-first จาก memory, knowledge, digests และ recent activity |
 | `project_bootstrap` | สรุป context ตั้งต้นจาก global memory + project memory + knowledge + recent activity |
-| `project_activity` | ดู recent MCP activity ที่เกี่ยวข้องกับโปรเจกต์ |
+| `project_activity` | ดู recent MCP activity ของโปรเจกต์ เทียบชื่อแบบตรงตัวจากคำขอ หรือจาก path ที่มีโฟลเดอร์ชื่อนั้น |
 
 ### 🌐 Global Memory
 | Tool | Description |

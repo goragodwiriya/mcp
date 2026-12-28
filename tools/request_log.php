@@ -2,6 +2,7 @@
 declare (strict_types = 1);
 
 require_once __DIR__.'/agent_rules.php';
+require_once __DIR__.'/secret_guard.php';
 
 /**
  * Write one MCP request/response record to mcp_request_log.
@@ -56,6 +57,11 @@ function logMcpRequest(
             $resJson = json_encode(['_note' => 'response truncated',
                 '_bytes' => strlen($resJson)]);
         }
+
+        // log อยู่นานและค้นได้จากหน้า admin จึงไม่เก็บค่าของรหัสผ่านและคีย์
+        $reqJson = SecretGuard::mask((string) $reqJson);
+        $resJson = $resJson !== null ? SecretGuard::mask($resJson) : null;
+        $errorMsg = $errorMsg !== null ? SecretGuard::mask($errorMsg) : null;
 
         $stmt = $pdo->prepare(
             'INSERT INTO mcp_request_log

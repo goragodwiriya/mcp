@@ -6,6 +6,8 @@
  */
 declare (strict_types = 1);
 
+require_once __DIR__.'/secret_guard.php';
+
 class CodeGenTools
 {
     private array $tableExistsCache = [];
@@ -1610,6 +1612,9 @@ class CodeGenTools
         $content = file_get_contents($resolved);
         if ($content === false) {
             return ['code' => '', 'language' => $language, 'path' => '', 'error' => "❌ อ่านไฟล์ไม่ได้: $resolved"];
+        }
+        if (($denied = SecretGuard::denyReason($resolved, $content)) !== null) {
+            return ['code' => '', 'language' => $language, 'path' => '', 'error' => $denied];
         }
 
         return [

@@ -7,6 +7,7 @@ declare (strict_types = 1);
 
 require_once __DIR__.'/agent_rules.php';
 require_once __DIR__.'/handoff.php';
+require_once __DIR__.'/project_match.php';
 
 class ProjectTools
 {
@@ -546,15 +547,15 @@ class ProjectTools
      */
     private function fetchRecentActivityRows(string $project, int $limit): array
     {
-        $pattern = '%'.$project.'%';
+        [$condition, $bind] = projectLogCondition($project);
         $stmt = $this->pdo->prepare(
             "SELECT session_id, method, tool_name, request_params, response_data, status, error_msg, created_at
              FROM mcp_request_log
-             WHERE request_params LIKE ? OR response_data LIKE ?
+             WHERE $condition
              ORDER BY id DESC
              LIMIT $limit"
         );
-        $stmt->execute([$pattern, $pattern]);
+        $stmt->execute($bind);
         return $stmt->fetchAll();
     }
 
@@ -564,15 +565,16 @@ class ProjectTools
      */
     private function fetchRecentDigestRows(string $project, int $limit): array
     {
+        [$condition, $bind] = projectDigestCondition($project);
         $stmt = $this->pdo->prepare(
             "SELECT session_id, primary_project, project_names, tool_summary, total_calls, tool_calls,
                     error_count, started_at, ended_at
              FROM session_digests
-             WHERE primary_project = ? OR project_names LIKE ?
+             WHERE $condition
              ORDER BY COALESCE(ended_at, updated_at) DESC
              LIMIT $limit"
         );
-        $stmt->execute([$project, '%'.$project.'%']);
+        $stmt->execute($bind);
         return $stmt->fetchAll();
     }
 

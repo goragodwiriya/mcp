@@ -6,6 +6,7 @@
 
     require __DIR__.'/_db.php';
     require __DIR__.'/_layout.php';
+    require_once __DIR__.'/../tools/project_match.php';
 
     $project = trim($_GET['project'] ?? '');
     $sessionDigestsReady = q1($pdo, "SHOW TABLES LIKE 'session_digests'") !== false;
@@ -17,9 +18,7 @@
     $digestWhere = [];
     $digestParams = [];
     if ($project !== '') {
-        $digestWhere[] = '(primary_project = ? OR project_names LIKE ?)';
-        $digestParams[] = $project;
-        $digestParams[] = '%'.$project.'%';
+        [$digestWhere[], $digestParams] = projectDigestCondition($project);
     }
     $digestWhereSql = $digestWhere ? 'WHERE '.implode(' AND ', $digestWhere) : '';
 
@@ -77,7 +76,7 @@
   <div class="card" style="border-left:3px solid var(--accent);margin-bottom:20px">
     <div class="card-header">How To Use</div>
     <div class="card-body kv-list">
-      <div class="kv-row"><span>เริ่มโปรเจกต์ใหม่</span><strong>project_activate repo_path=... apply=true</strong></div>
+      <div class="kv-row"><span>เริ่มโปรเจกต์ใหม่</span><strong>project_bootstrap project=...</strong></div>
       <div class="kv-row"><span>เริ่มทุก session</span><strong>project_bootstrap / handoff_get</strong></div>
       <div class="kv-row"><span>ส่งต่องานข้าม session</span><strong>handoff_save / handoff_get / handoff_clear</strong></div>
       <div class="kv-row"><span>สรุปข้าม session (auto)</span><strong>session_digest_generate / auto digest</strong></div>

@@ -220,6 +220,35 @@ $contextPacket = call_tool_continuity($dispatcher, 'project_context', [
 assert_contains_continuity('project_context explains digest-first policy', $contextPacket, 'ไม่ดึง transcript จาก MCP database');
 assert_not_contains_continuity('project_context omits legacy archive section', $contextPacket, $legacyTranscriptSection);
 
+echo "\n=== [5] a project name matches only itself ===\n";
+$log = static function (string $session, string $tool, array $params, string $response = 'ok') use ($logStmt): void {
+    $logStmt->execute([
+        $session, 'tools/call', $tool,
+        json_encode($params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        json_encode(['content' => [['type' => 'text', 'text' => $response]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        1, 'ok', null, 'test-client', '1.0'
+    ]);
+};
+$log('sess-form', 'project_recall', ['project' => 'form'], 'form data');
+$log('sess-path', 'file_context_get', ['path' => '/srv/now.js/form/modules/a.php']);
+$log('sess-root', 'nowjs_check', ['project' => 'other', 'repo_path' => '/srv/now.js/form']);
+$log('sess-perform', 'project_recall', ['project' => 'perform']);
+$log('sess-text', 'knowledge_search', ['query' => 'form'], 'a form with information about form');
+$log('sess-under', 'project_recall', ['project' => 'a_b']);
+$log('sess-wild', 'project_recall', ['project' => 'axb']);
+$activity = call_tool_continuity($dispatcher, 'project_activity', ['project' => 'form', 'limit' => 20]);
+assert_true_continuity('activity of form has its 3 rows only', substr_count($activity, '  • ') === 3, $activity);
+assert_not_contains_continuity('a longer name is not matched', $activity, 'perform');
+$under = call_tool_continuity($dispatcher, 'project_activity', ['project' => 'a_b', 'limit' => 20]);
+assert_true_continuity('_ in a name is not a wildcard', substr_count($under, '  • ') === 1, $under);
+foreach (['sess-form' => 'form', 'sess-perform' => 'perform'] as $session => $name) {
+    call_tool_continuity($dispatcher, 'session_digest_generate', ['session_id' => $session]);
+}
+$digests = call_tool_continuity($dispatcher, 'session_digest_list', ['project' => 'form']);
+assert_true_continuity('digests of form leave perform out', str_contains($digests, 'sess-form') && !str_contains($digests, 'sess-perform'), $digests);
+$byProject = call_tool_continuity($dispatcher, 'session_digest_generate', ['project' => 'form']);
+assert_not_contains_continuity('digest by project leaves perform out', $byProject, 'sess-perform');
+
 $pdoRoot->exec("DROP DATABASE IF EXISTS `{$testDb}`");
 
 echo "\n".str_repeat('-', 45)."\n";

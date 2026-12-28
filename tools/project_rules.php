@@ -1,13 +1,14 @@
 <?php
 /**
- * Project Rules Tools — สร้าง editor-agnostic rules และ bootstrap โปรเจกต์ใหม่ผ่าน MCP
+ * Project Rules Tools — เขียนไฟล์ชี้ทางมาที่ KB ลงใน repo และ bootstrap project memory
+ *
+ * ไฟล์ที่เขียนไม่มีเนื้อกฎ บอกแค่ให้ไปอ่านกฎจาก KB สำเนากฎใน repo จะเก่าโดยไม่มีใครรู้
  */
 
 declare (strict_types = 1);
 
 class ProjectRulesTools
 {
-    private string $templatesRoot;
     private array $allowedPaths;
 
     /**
@@ -16,10 +17,6 @@ class ProjectRulesTools
      */
     public function __construct(private PDO $pdo, array $config = [])
     {
-        $this->templatesRoot = rtrim(
-            (string) ($config['project_rules']['templates_dir'] ?? dirname(__DIR__).'/docs/.github'),
-            '/'
-        );
         $this->allowedPaths = $config['file_context']['allowed_paths'] ?? [];
     }
 
@@ -29,9 +26,8 @@ class ProjectRulesTools
             [
                 'name' => 'project_activate',
                 'description' =>
-                    'เขียนไฟล์ AGENTS.md + .github/instructions/ ลง repo สำหรับ editor ที่ต่อ MCP นี้ไม่ได้ เช่น GitHub Copilot ' .
-                    'พร้อม bootstrap project_memory — ไม่ใช่วิธีโหลดกฎ กฎถูกส่งให้ client ทุกตัวตอน initialize อยู่แล้ว ' .
-                    'ไฟล์ที่ tool นี้สร้างเป็นสำเนาที่เก่าได้ ไม่ใช่แหล่งความจริง',
+                    'เขียนไฟล์ชี้ทาง (AGENTS.md และ .github/copilot-instructions.md) ลง repo สำหรับ editor ที่ไม่ส่งกฎจาก MCP ให้โมเดลเอง ' .
+                    'พร้อม bootstrap project_memory — ไฟล์ไม่มีเนื้อกฎ กฎตัวจริงมาจาก initialize และ project_context',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -42,10 +38,6 @@ class ProjectRulesTools
                         'project' => [
                             'type' => 'string',
                             'description' => 'ชื่อโปรเจกต์ใน MCP (default = ชื่อโฟลเดอร์ repo)',
-                        ],
-                        'stack' => [
-                            'type' => 'string',
-                            'description' => 'nowjs-kotchasan (default) — stack profile สำหรับ template',
                         ],
                         'apply' => [
                             'type' => 'boolean',
@@ -98,11 +90,6 @@ class ProjectRulesTools
             return "❌ ไม่พบ directory: $repoPath";
         }
 
-        $stack = trim((string) ($args['stack'] ?? 'nowjs-kotchasan')) ?: 'nowjs-kotchasan';
-        if ($stack !== 'nowjs-kotchasan') {
-            return "❌ stack '$stack' ยังไม่รองรับ — ใช้ nowjs-kotchasan";
-        }
-
         $project = trim((string) ($args['project'] ?? ''));
         if ($project === '') {
             $project = basename($realRepo);
@@ -113,8 +100,7 @@ class ProjectRulesTools
         $bootstrapMemory = !array_key_exists('bootstrap_memory', $args) || (bool) $args['bootstrap_memory'];
 
         $facts = $this->detectRepoFacts($realRepo);
-        $vars = $this->buildTemplateVars($project, $realRepo, $facts);
-        $files = $this->buildFilePlan($project, $vars);
+        $files = $this->buildFilePlan($project);
 
         if (!$apply) {
             return $this->formatPlanPreview($project, $realRepo, $files, $facts);
@@ -187,123 +173,28 @@ class ProjectRulesTools
 
     /**
      * @param string $project
-     * @param string $repoPath
-     * @param array $facts
+     *
+     * @return array<string, string> path ใน repo => เนื้อหา
      */
-    private function buildTemplateVars(string $project, string $repoPath, array $facts): array
+    private function buildFilePlan(string $project): array
     {
-        return [
-            'PROJECT_NAME' => $project,
-            'REPO_PATH' => $repoPath,
-            'FRONTEND_ENTRY' => (string) $facts['frontend_entry'],
-            'BACKEND_ENTRIES' => (string) $facts['backend_entries_text'],
-            'BUILD_COMMANDS' => (string) $facts['build_commands'],
-            'RUN_NOTES' => (string) $facts['run_notes'],
-            'DEV_COMMAND' => (string) $facts['dev_command'],
-            'DETECTED_DIRS' => empty($facts['directories'])
-                ? '(none detected)'
-                : implode(', ', $facts['directories']),
-        ];
-    }
+        $server = dirname(__DIR__).'/server.php';
+        $pointer = <<<MD
+        # {$project}
 
-    /**
-     * @param string $project
-     * @param array $vars
-     * @return mixed
-     */
-    private function buildFilePlan(string $project, array $vars): array
-    {
-        $repoTemplate = $this->renderRepoInstructions($project, $vars);
-        $files = [
-            'AGENTS.md' => $this->renderTemplate('templates/AGENTS.md.template', $vars),
-            '.github/copilot-instructions.md' => $this->renderTemplate('copilot-instructions.md', $vars),
-            '.github/instructions/base-nowjs-kotchasan.instructions.md' => $this->readMasterFile(
-                'instructions/base-nowjs-kotchasan.instructions.md'
-            ),
-            '.github/instructions/repo-'.$project.'.instructions.md' => $repoTemplate,
-            '.github/prompts/activate-project.prompt.md' => $this->renderTemplate(
-                'prompts/activate-project.prompt.md',
-                $vars
-            ),
-        ];
+        The rules for this project live in the `personal-kb` MCP server, not in this file.
 
-        return $files;
-    }
+        1. At the start of every session, and again after the context is summarized, call `project_context` with project="{$project}". It returns the full text of every rule and what is known about this project.
+        2. Follow those rules for the whole task. Where this file and the KB differ, the KB wins.
+        3. When work is left unfinished, call `handoff_save`.
 
-    /**
-     * @param string $project
-     * @param array $vars
-     */
-    private function renderRepoInstructions(string $project, array $vars): string
-    {
-        $template = $this->readMasterFile('templates/instructions/repo-nowjs-template.instructions.md');
-        $rendered = $this->applyVars($template, $vars);
-        $rendered = str_replace('<repo-name>', $project, $rendered);
+        If the `personal-kb` tools are missing, start the server over stdio (`php {$server}`) with MCP `initialize` and `tools/call`. If that fails too, tell the user before doing work that depends on the rules.
 
-        $sections = [
-            '## Big picture architecture',
-            '- Frontend shell entry: '.$vars['FRONTEND_ENTRY'],
-            '- Backend entry points: '.$vars['BACKEND_ENTRIES'],
-            '- Core framework directories: '.($vars['DETECTED_DIRS'] ?? ''),
-            '- Routing file: '.(str_contains($vars['DETECTED_DIRS'] ?? '', 'Kotchasan/') ? 'Kotchasan/Router.php' : '(verify manually)'),
-            '',
-            '## Build, run, test, and debug commands',
-            '- Build commands: '.$vars['BUILD_COMMANDS'],
-            '- Run commands: '.$vars['RUN_NOTES'],
-            '- Dev command: '.$vars['DEV_COMMAND'],
-            '- Test strategy: targeted smoke testing; `php -l` on changed PHP files when no test runner is present',
-            '',
-        ];
+        Do not copy rules into this file.
 
-        $marker = '## Big picture architecture';
-        if (str_contains($rendered, $marker)) {
-            $parts = explode($marker, $rendered, 2);
-            $rest = $parts[1] ?? '';
-            $nextMarkerPos = strpos($rest, "\n## ");
-            $tail = $nextMarkerPos !== false ? substr($rest, $nextMarkerPos) : '';
+        MD;
 
-            return $parts[0].implode("\n", $sections).ltrim($tail);
-        }
-
-        return $rendered."\n\n".implode("\n", $sections);
-    }
-
-    /**
-     * @param string $relative
-     */
-    private function readMasterFile(string $relative): string
-    {
-        $path = $this->templatesRoot.'/'.ltrim($relative, '/');
-        if (!is_file($path)) {
-            throw new RuntimeException("Template not found: $path");
-        }
-
-        return (string) file_get_contents($path);
-    }
-
-    /**
-     * @param string $relative
-     * @param array $vars
-     */
-    private function renderTemplate(string $relative, array $vars): string
-    {
-        return $this->applyVars($this->readMasterFile($relative), $vars);
-    }
-
-    /**
-     * @param string $content
-     * @param array $vars
-     */
-    private function applyVars(string $content, array $vars): string
-    {
-        $search = [];
-        $replace = [];
-        foreach ($vars as $key => $value) {
-            $search[] = '{{'.$key.'}}';
-            $replace[] = (string) $value;
-        }
-
-        return str_replace($search, $replace, $content);
+        return ['AGENTS.md' => $pointer, '.github/copilot-instructions.md' => $pointer];
     }
 
     /**
@@ -327,9 +218,7 @@ class ProjectRulesTools
             $out .= "  • $rel (".strlen($content)." bytes)\n    {$preview}...\n";
         }
         $out .= "\nTo write files, rerun with apply=true (and overwrite=true to replace existing files).\n";
-        $out .= "\n⚠️ ไฟล์เหล่านี้เป็นสำเนาสำหรับ editor ที่ต่อ MCP ไม่ได้ ไม่ใช่แหล่งความจริง\n";
-        $out .= "   กฎตัวจริงอยู่ใน knowledge scope operations:Agent Rules และถูกส่งตอน initialize\n";
-        $out .= "   สร้างเมื่อจำเป็นเท่านั้น ทุกสำเนาที่เพิ่มคือจุดที่กฎจะเก่าแยกจากกันได้อีกจุด";
+        $out .= "\nไฟล์เหล่านี้ชี้ทางมาที่ KB เท่านั้น กฎตัวจริงอยู่ใน knowledge scope operations:Agent Rules\n";
 
         return $out;
     }
@@ -403,7 +292,7 @@ class ProjectRulesTools
                 $out .= "    • $note\n";
             }
         }
-        $out .= "\nNext: project_bootstrap(project=$project) — then start coding.";
+        $out .= "\nNext: project_context(project=$project) — then start coding.";
 
         return $out;
     }
@@ -467,7 +356,7 @@ class ProjectRulesTools
         $realRepo = realpath($repoPath) ?: $repoPath;
         foreach ($this->allowedPaths as $allowed) {
             $realAllowed = realpath($allowed) ?: $allowed;
-            if (str_starts_with($realRepo, $realAllowed)) {
+            if (str_starts_with($realRepo.'/', rtrim($realAllowed, '/').'/')) {
                 return null;
             }
         }

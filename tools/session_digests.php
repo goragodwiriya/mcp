@@ -5,6 +5,8 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/project_match.php';
+
 require_once __DIR__.'/handoff.php';
 
 class SessionDigestTools
@@ -201,9 +203,8 @@ class SessionDigestTools
         $sql = 'SELECT * FROM session_digests';
         $bind = [];
         if ($project !== '') {
-            $sql .= ' WHERE primary_project = ? OR project_names LIKE ?';
-            $bind[] = $project;
-            $bind[] = '%'.$project.'%';
+            [$condition, $bind] = projectDigestCondition($project);
+            $sql .= ' WHERE '.$condition;
         }
         $sql .= " ORDER BY COALESCE(ended_at, updated_at) DESC LIMIT $limit";
 
@@ -718,16 +719,16 @@ class SessionDigestTools
      */
     private function findSessionIdsByProject(string $project, int $limit): array
     {
+        [$condition, $bind] = projectLogCondition($project);
         $stmt = $this->pdo->prepare(
             "SELECT session_id, MAX(id) AS last_id
              FROM mcp_request_log
-             WHERE request_params LIKE ? OR response_data LIKE ?
+             WHERE $condition
              GROUP BY session_id
              ORDER BY last_id DESC
              LIMIT $limit"
         );
-        $pattern = '%'.$project.'%';
-        $stmt->execute([$pattern, $pattern]);
+        $stmt->execute($bind);
         return array_values(array_filter(array_map('strval', array_column($stmt->fetchAll(), 'session_id'))));
     }
 

@@ -199,12 +199,14 @@
     $action = $_POST['action'] ?? '';
 
     if ($action === 'delete' && !empty($_POST['id'])) {
+        knowledgeKeepRevision($pdo, 'delete', 'id = ?', [(int) $_POST['id']]);
         exec_q($pdo, 'DELETE FROM knowledge WHERE id = ?', [(int) $_POST['id']]);
         set_flash('ลบ entry #'.(int) $_POST['id'].' แล้ว');
         redirect('knowledge.php?'.http_build_query(['q' => $search, 'tag' => $tag_f, 'source' => $source_f, 'page' => $page]));
     }
 
     if ($action === 'delete_source' && !empty($_POST['source'])) {
+        knowledgeKeepRevision($pdo, 'delete', 'source = ?', [$_POST['source']]);
         $n = exec_q($pdo, 'DELETE FROM knowledge WHERE source = ?', [$_POST['source']]);
         set_flash("ลบ source '{$_POST['source']}' แล้ว ($n rows)");
         redirect('knowledge.php');
@@ -213,12 +215,14 @@
     if ($action === 'bulk_delete' && !empty($_POST['ids'])) {
         $ids = array_map('intval', (array) $_POST['ids']);
         $ph = implode(',', array_fill(0, count($ids), '?'));
+        knowledgeKeepRevision($pdo, 'delete', "id IN ($ph)", $ids);
         $n = exec_q($pdo, "DELETE FROM knowledge WHERE id IN ($ph)", $ids);
         set_flash("ลบ $n entries แล้ว");
         redirect('knowledge.php?'.http_build_query(['q' => $search, 'tag' => $tag_f, 'source' => $source_f, 'scope_type' => $scope_type_f, 'scope_name' => $scope_name_f, 'area' => $area_f, 'kind' => $kind_f, 'confidence' => $confidence_f, 'status' => $status_f, 'project_name' => $project_f, 'page' => $page]));
     }
 
     if ($action === 'deprecate' && !empty($_POST['id'])) {
+        knowledgeKeepRevision($pdo, 'update', "id = ? AND status <> 'deprecated'", [(int) $_POST['id']]);
         exec_q($pdo, 'UPDATE knowledge SET status = ? WHERE id = ?', ['deprecated', (int) $_POST['id']]);
         set_flash('เปลี่ยนสถานะ entry #'.(int) $_POST['id'].' เป็น deprecated แล้ว');
         redirect('knowledge.php?'.http_build_query(['q' => $search, 'tag' => $tag_f, 'source' => $source_f, 'scope_type' => $scope_type_f, 'scope_name' => $scope_name_f, 'area' => $area_f, 'kind' => $kind_f, 'confidence' => $confidence_f, 'status' => $status_f, 'project_name' => $project_f, 'page' => $page]));
@@ -286,6 +290,7 @@
                 redirect('knowledge.php?view='.$newId.'&kind=article');
             } else {
                 $updatedTags = knowledge_admin_append_tags($articleRow['tags'] ?? '', ['ai-rewritten', 'ai:'.$rewrite_form['profile']]);
+                knowledgeKeepRevision($pdo, 'update', 'id = ?', [$articleId]);
                 exec_q(
                     $pdo,
                     'UPDATE knowledge SET content = ?, tags = ?, confidence = ?, source_type = ? WHERE id = ?',

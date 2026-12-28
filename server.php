@@ -20,7 +20,7 @@ ini_set('error_log', __DIR__.'/mcp_error.log');
 error_reporting(E_ALL);
 
 // Load config
-$configFile = __DIR__.'/config.php';
+$configFile = getenv('MCP_CONFIG') ?: __DIR__.'/config.php';
 if (!file_exists($configFile)) {
     fwrite(STDERR, "ERROR: config.php not found. Copy config.example.php to config.php and fill in your credentials.\n");
     exit(1);
@@ -31,6 +31,11 @@ $config = require $configFile;
 require_once __DIR__.'/dispatcher.php';
 require_once __DIR__.'/tools/agent_rules.php';
 require_once __DIR__.'/tools/request_log.php';
+require_once __DIR__.'/tools/offline.php';
+
+SecretGuard::remember($config);
+
+const SERVER_VERSION = '1.7.0';
 
 // สร้าง DB connection
 try {
@@ -48,7 +53,8 @@ try {
     ]);
 } catch (PDOException $e) {
     fwrite(STDERR, "DB ERROR: ".$e->getMessage()."\n");
-    exit(1);
+    // ไม่มีฐานข้อมูลก็ยังต้องส่งกฎให้ AI ได้
+    exit(runOfflineServer(rulesCacheFile($config)) ? 0 : 1);
 }
 
 $dispatcher = new Dispatcher($pdo, $config);
@@ -118,20 +124,18 @@ while (($line = fgets(STDIN)) !== false) {
             $initialized = true;
             $clientName = $params['clientInfo']['name'] ?? '';
             $clientVersion = $params['clientInfo']['version'] ?? '';
-            // Version negotiation: echo เวอร์ชันที่ client ขอถ้ารองรับ, ไม่งั้นตอบเวอร์ชันล่าสุดที่รองรับ
-            $supportedVersions = ['2025-06-18', '2025-03-26', '2024-11-05'];
-            $requestedVersion = $params['protocolVersion'] ?? '';
+            $instructions = serverInstructions($pdo, array_column($dispatcher->listTools(), 'name'));
             $initResult = [
-                'protocolVersion' => in_array($requestedVersion, $supportedVersions, true)
-                    ? $requestedVersion : $supportedVersions[0],
+                'protocolVersion' => negotiateProtocolVersion((string) ($params['protocolVersion'] ?? '')),
                 'capabilities' => ['tools' => ['listChanged' => false]],
                 'serverInfo' => [
                     'name' => 'personal-kb',
-                    'version' => '1.6.0'
+                    'version' => SERVER_VERSION
                 ],
-                'instructions' => serverInstructions($pdo, array_column($dispatcher->listTools(), 'name'))
+                'instructions' => $instructions
             ];
             sendResult($id, $initResult);
+            saveRulesCache(rulesCacheFile($config), $instructions, agentRulesFull($pdo));
             logMcpRequest($pdo, $sessionId, $method, null, $params, $initResult,
                 (int) (microtime(true) * 1000) - $requestStartMs, 'ok', null,
                 $clientName, $clientVersion);
@@ -252,6 +256,18 @@ while (($line = fgets(STDIN)) !== false) {
 fwrite(STDERR, "[MCP] Server stopped.\n");
 
 // ─── Helpers ────────────────────────────────────────────────
+
+/**
+ * echo เวอร์ชันที่ client ขอถ้ารองรับ ไม่งั้นตอบเวอร์ชันล่าสุดที่รองรับ
+ *
+ * @param string $requested
+ */
+function negotiateProtocolVersion(string $requested): string
+{
+    $supported = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+    return in_array($requested, $supported, true) ? $requested : $supported[0];
+}
 
 
 /**

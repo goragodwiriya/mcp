@@ -63,6 +63,25 @@ CREATE TABLE IF NOT EXISTS knowledge (
 -- ------------------------------------
 -- 2.1 Knowledge Graph Links
 -- ------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_revisions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    knowledge_id INT NOT NULL COMMENT 'id เดิมใน knowledge ไม่มี FK เพราะต้องอยู่ต่อหลังแถวถูกลบ',
+    action VARCHAR(20) NOT NULL COMMENT 'สิ่งที่ทำหลังเก็บฉบับนี้: update, delete',
+    title VARCHAR(500) NOT NULL,
+    content LONGTEXT NOT NULL,
+    source VARCHAR(1000),
+    tags VARCHAR(500),
+    scope_type VARCHAR(50),
+    scope_name VARCHAR(255),
+    area VARCHAR(100),
+    kind VARCHAR(50),
+    confidence VARCHAR(50),
+    status VARCHAR(50),
+    source_type VARCHAR(50),
+    project_name VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_knowledge_revisions_knowledge (knowledge_id, id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = 'ฉบับเดิมของ knowledge ก่อนแก้หรือลบ';
 CREATE TABLE IF NOT EXISTS knowledge_links (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
         source_id INT NOT NULL COMMENT 'knowledge node ต้นทาง',

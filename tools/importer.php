@@ -5,6 +5,8 @@
 
 declare (strict_types = 1);
 
+require_once __DIR__.'/secret_guard.php';
+
 class ImporterTools
 {
     private int $chunkSize;
@@ -138,6 +140,9 @@ class ImporterTools
         if (trim($content) === '') {
             return "⚠️ ไฟล์ว่างเปล่า: $path";
         }
+        if (($denied = SecretGuard::denyReason($path, $content)) !== null) {
+            return $denied;
+        }
 
         $title = basename($path);
         $result = $this->storeContent($path, $title, $content, $args['tags'] ?? null, $meta);
@@ -184,6 +189,10 @@ class ImporterTools
             $content = file_get_contents($path);
             if ($content === false || trim($content) === '') {
                 $skipped++;
+                continue;
+            }
+            if (($denied = SecretGuard::denyReason($path, $content)) !== null) {
+                $errors[] = $denied;
                 continue;
             }
 
@@ -236,9 +245,9 @@ class ImporterTools
 
         $realPath = realpath($path) ?: $path;
 
-        // config.php ของ MCP มีรหัสผ่านฐานข้อมูล ห้ามเข้า KB แม้อยู่ใต้ allowed_paths
-        if ($realPath === realpath(dirname(__DIR__).'/config.php')) {
-            return "❌ ไม่อนุญาตให้นำเข้า config.php ของ MCP: $path";
+        // ไฟล์ที่เก็บความลับห้ามเข้า KB แม้อยู่ใต้ allowed_paths
+        if (!is_dir($realPath) && ($denied = SecretGuard::denyReason($realPath)) !== null) {
+            return $denied;
         }
 
         foreach ($this->allowedPaths as $allowed) {

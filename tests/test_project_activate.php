@@ -1,6 +1,6 @@
 <?php
 /**
- * Integration test — project_activate generates editor-agnostic rules
+ * Integration test — project_activate writes pointer files only, never a copy of the rules
  */
 declare (strict_types = 1);
 
@@ -84,22 +84,31 @@ $apply = call_activate($dispatcher, [
 ]);
 assert_activate('apply success', str_contains($apply, 'Project activated'));
 assert_activate('AGENTS.md written', is_file($repoRoot.'/AGENTS.md'));
-assert_activate('repo instructions written', is_file($repoRoot.'/.github/instructions/repo-demo-booking.instructions.md'));
+assert_activate('no instruction copies', !is_dir($repoRoot.'/.github/instructions') && !is_dir($repoRoot.'/.github/prompts'));
 assert_activate('copilot index written', is_file($repoRoot.'/.github/copilot-instructions.md'));
 
 $agents = (string) file_get_contents($repoRoot.'/AGENTS.md');
 assert_activate('AGENTS mentions handoff_save', str_contains($agents, 'handoff_save'));
-assert_activate('AGENTS mentions project_bootstrap', str_contains($agents, 'project_bootstrap'));
+assert_activate('AGENTS sends the client to project_context', str_contains($agents, '`project_context` with project="demo-booking"'));
+assert_activate('AGENTS names the server that exists', str_contains($agents, 'php '.dirname(__DIR__).'/server.php'));
+assert_activate('AGENTS holds no rule text', !str_contains($agents, 'adminframework') && !str_contains($agents, 'Kotchasan'));
+file_put_contents($repoRoot.'/AGENTS.md', 'mine');
+call_activate($dispatcher, ['repo_path' => $repoRoot, 'project' => 'demo-booking', 'apply' => true]);
+assert_activate('existing file kept without overwrite', file_get_contents($repoRoot.'/AGENTS.md') === 'mine');
+$sibling = $repoRoot.'_outside';
+$narrowConfig = $testConfig;
+$narrowConfig['file_context']['allowed_paths'] = [$repoRoot];
+mkdir($sibling);
+$outside = (new ProjectRulesTools($pdo, $narrowConfig))->handle('project_activate', ['repo_path' => $sibling]);
+assert_activate('folder that only shares the prefix is refused', str_contains($outside, 'ไม่ได้รับอนุญาต'), $outside);
+rmdir($sibling);
 
 echo "\n=== [3] bootstrap memory ===\n";
 $row = $pdo->query("SELECT value FROM project_memory WHERE project = 'demo-booking' AND key_name = 'stack'")->fetchColumn();
 assert_activate('memory stack saved', $row === 'Now.js + Kotchasan + GCMS');
 
 // cleanup
-array_map('unlink', glob($repoRoot.'/.github/instructions/*') ?: []);
-array_map('unlink', glob($repoRoot.'/.github/prompts/*') ?: []);
-@rmdir($repoRoot.'/.github/instructions');
-@rmdir($repoRoot.'/.github/prompts');
+@unlink($repoRoot.'/.github/copilot-instructions.md');
 @rmdir($repoRoot.'/.github');
 @unlink($repoRoot.'/AGENTS.md');
 @unlink($repoRoot.'/index.html');

@@ -5,8 +5,11 @@
  *
  * Security: อ่านได้เฉพาะ path ที่อยู่ใน config allowed_paths
  * ถ้าไม่ config → default ห้ามอ่านทั้งหมด
+ * ไฟล์ที่เก็บรหัสผ่านหรือคีย์อ่านไม่ได้ทุกกรณี (tools/secret_guard.php)
  */
 declare (strict_types = 1);
+
+require_once __DIR__.'/secret_guard.php';
 
 class FileContextTools
 {
@@ -16,7 +19,7 @@ class FileContextTools
     /** Extensions ที่อนุญาตให้อ่าน */
     private const ALLOWED_EXT = [
         'php', 'js', 'ts', 'jsx', 'tsx', 'css', 'html', 'htm',
-        'json', 'sql', 'md', 'txt', 'sh', 'yaml', 'yml', 'xml', 'env'
+        'json', 'sql', 'md', 'txt', 'sh', 'yaml', 'yml', 'xml'
     ];
 
     /** ขนาดไฟล์สูงสุด (bytes) ที่อ่านได้ — default 512 KB */
@@ -128,6 +131,9 @@ class FileContextTools
         $content = file_get_contents($path);
         if ($content === false) {
             return "❌ ไม่สามารถอ่านไฟล์ได้: $path";
+        }
+        if (($denied = SecretGuard::denyReason($path, $content)) !== null) {
+            return $denied;
         }
 
         $lines = explode("\n", $content);
@@ -243,6 +249,7 @@ class FileContextTools
 
         $results = [];
         $totalFound = 0;
+        $secretFiles = 0;
 
         foreach ($files as $filePath) {
             if ($totalFound >= $max) {
@@ -256,6 +263,10 @@ class FileContextTools
 
             $fileContent = file_get_contents($filePath);
             if ($fileContent === false) {
+                continue;
+            }
+            if (stripos($fileContent, $query) !== false && SecretGuard::denyReason($filePath, $fileContent) !== null) {
+                $secretFiles++;
                 continue;
             }
 
@@ -291,12 +302,13 @@ class FileContextTools
             }
         }
 
+        $secretNote = $secretFiles > 0 ? "🔒 ข้าม $secretFiles ไฟล์ที่เก็บรหัสผ่านหรือคีย์\n" : '';
         if (empty($results)) {
-            return "🔍 ไม่พบ '$query' ใน $dir";
+            return rtrim("🔍 ไม่พบ '$query' ใน $dir\n".$secretNote);
         }
 
         $out = "🔍 Search: '$query' ใน $dir\n";
-        $out .= "พบ $totalFound matches ใน ".count($results)." ไฟล์\n\n";
+        $out .= "พบ $totalFound matches ใน ".count($results)." ไฟล์\n".$secretNote."\n";
 
         foreach ($results as $r) {
             $out .= "📄 {$r['file']} (".count($r['matches'])." matches)\n";
@@ -383,8 +395,11 @@ class FileContextTools
             $pathIsAllowed = $realPath === $realAllowed ||
             str_starts_with($realPath, rtrim($realAllowed, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR);
             if ($pathIsAllowed) {
-                // ตรวจ extension
                 if (is_file($realPath)) {
+                    if (($denied = SecretGuard::denyReason($realPath)) !== null) {
+                        return $denied;
+                    }
+                    // ตรวจ extension
                     $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
                     if (!in_array($ext, self::ALLOWED_EXT, true)) {
                         return "❌ ไม่อนุญาตให้อ่าน .$ext files";
@@ -503,7 +518,7 @@ class FileContextTools
                 }
                 // skip hidden / vendor / node_modules
                 $pathStr = $file->getPathname();
-                if (preg_match('#(^|/)(\.|vendor|node_modules|\.git)/#', $pathStr)) {
+                if (preg_match('#/(\.[^/]+|vendor|node_modules)/#', substr($pathStr, strlen($dir)))) {
                     continue;
                 }
                 $files[] = $pathStr;
