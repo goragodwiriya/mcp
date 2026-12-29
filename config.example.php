@@ -88,6 +88,16 @@ return [
         ]
     ],
 
+    // MCP ผ่าน HTTP (http.php) สำหรับโปรแกรมในเครื่องที่เปิด stdio เองไม่ได้ เช่นหน้าแชตของโปรเจ็ค ai
+    // token ว่าง = ปิด · ต้องยาวอย่างน้อย 32 ตัว สร้างด้วย php -r 'echo bin2hex(random_bytes(24));'
+    'http' => [
+        'token' => '',
+        // จำกัดโฟลเดอร์ให้แคบกว่า file_context.allowed_paths (ไม่ตั้ง = เท่ากัน)
+        // 'allowed_paths' => ['/mnt/Server/htdocs/now.js'],
+        // tool ที่เปิดให้เรียก (ไม่ตั้ง = เฉพาะที่อ่านอย่างเดียว ดู HTTP_DEFAULT_TOOLS ใน http.php)
+        // 'tools' => ['file_context_search', 'file_context_get', 'db_query']
+    ],
+
     // รันโค้ด local แบบ optional เพื่อเอา execution feedback กลับมา
     // แนะนำให้เปิดเฉพาะเครื่อง dev/local และจำกัด path ให้แคบที่สุด
     'run_code' => [

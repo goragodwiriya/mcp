@@ -45,8 +45,9 @@ class FileContextTools
                     'properties' => [
                         'path' => ['type' => 'string', 'description' => 'absolute path ของไฟล์'],
                         'preview_lines' => ['type' => 'integer', 'description' => 'จำนวนบรรทัดที่แสดง content (default 100, max 300)'],
+                        'start_line' => ['type' => 'integer', 'description' => 'เริ่มแสดงจากบรรทัดนี้ (default 1) ใช้อ่านเฉพาะช่วงของไฟล์ยาว'],
                         'include_full' => ['type' => 'boolean', 'description' => 'true = แสดง content ทั้งหมด (ระวัง token limit)'],
-                        'extract_structure' => ['type' => 'boolean', 'description' => 'true = extract classes/functions/imports (default true)']
+                        'extract_structure' => ['type' => 'boolean', 'description' => 'true = extract classes/functions/imports (default true ยกเว้นเมื่อส่ง start_line)']
                     ],
                     'required' => ['path']
                 ]
@@ -142,8 +143,9 @@ class FileContextTools
         $language = $this->detectLanguage($ext);
 
         $previewLines = max(1, min((int) ($args['preview_lines'] ?? 100), 300));
+        $startLine = max(1, min((int) ($args['start_line'] ?? 1), $lineCount));
         $includeFull = (bool) ($args['include_full'] ?? false);
-        $extractStruct = ($args['extract_structure'] ?? true) !== false;
+        $extractStruct = ($args['extract_structure'] ?? !isset($args['start_line'])) !== false;
 
         // ── Build output ──────────────────────────────────────────
         $out = "📄 File Context: $path\n";
@@ -195,14 +197,15 @@ class FileContextTools
             $out .= "📝 Full Content:\n";
             $out .= $content;
         } else {
-            $showLines = array_slice($lines, 0, $previewLines);
-            $out .= "📝 Content (lines 1-".min($previewLines, $lineCount)." of $lineCount):\n";
+            $endLine = min($startLine + $previewLines - 1, $lineCount);
+            $showLines = array_slice($lines, $startLine - 1, $previewLines);
+            $out .= "📝 Content (lines $startLine-$endLine of $lineCount):\n";
             foreach ($showLines as $i => $line) {
-                $out .= sprintf("%4d | %s\n", $i + 1, $line);
+                $out .= sprintf("%4d | %s\n", $startLine + $i, $line);
             }
-            if ($lineCount > $previewLines) {
-                $out .= "     ... +".($lineCount - $previewLines)." more lines\n";
-                $out .= "💡 ใช้ include_full=true หรือเพิ่ม preview_lines เพื่อดูเพิ่ม\n";
+            if ($lineCount > $endLine) {
+                $out .= "     ... +".($lineCount - $endLine)." more lines\n";
+                $out .= "💡 อ่านต่อด้วย start_line=".($endLine + 1)." หรือดูทั้งไฟล์ด้วย include_full=true\n";
             }
         }
 

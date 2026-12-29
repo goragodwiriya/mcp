@@ -1,2 +1,8 @@
-# เปิดผ่านเว็บได้เฉพาะ admin/ (ดู admin/.htaccess) ส่วนอื่นรันจาก CLI
+# เปิดผ่านเว็บได้เฉพาะ admin/ (ดู admin/.htaccess) และ http.php ส่วนอื่นรันจาก CLI
 Require all denied
+
+# MCP ผ่าน HTTP: เครื่องนี้เท่านั้น และต้องมี token (ตรวจใน http.php)
+<Files "http.php">
+    Require ip 127.0.0.1 ::1
+    CGIPassAuth On
+</Files>

@@ -29,13 +29,12 @@ $config = require $configFile;
 
 // Load dispatcher
 require_once __DIR__.'/dispatcher.php';
+require_once __DIR__.'/tools/protocol.php';
 require_once __DIR__.'/tools/agent_rules.php';
 require_once __DIR__.'/tools/request_log.php';
 require_once __DIR__.'/tools/offline.php';
 
 SecretGuard::remember($config);
-
-const SERVER_VERSION = '1.7.0';
 
 // สร้าง DB connection
 try {
@@ -256,19 +255,6 @@ while (($line = fgets(STDIN)) !== false) {
 fwrite(STDERR, "[MCP] Server stopped.\n");
 
 // ─── Helpers ────────────────────────────────────────────────
-
-/**
- * echo เวอร์ชันที่ client ขอถ้ารองรับ ไม่งั้นตอบเวอร์ชันล่าสุดที่รองรับ
- *
- * @param string $requested
- */
-function negotiateProtocolVersion(string $requested): string
-{
-    $supported = ['2025-06-18', '2025-03-26', '2024-11-05'];
-
-    return in_array($requested, $supported, true) ? $requested : $supported[0];
-}
-
 
 /**
  * @param $id

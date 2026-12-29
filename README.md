@@ -46,7 +46,7 @@ cp config.example.php config.php
 AI client ที่มีเครื่องมืออ่านไฟล์เองยังเปิดไฟล์เหล่านี้ได้
 
 หน้า `admin/` ไม่มี login จึงเปิดได้จากเครื่องนี้ผ่าน `http://localhost` หรือ `http://127.0.0.1` เท่านั้น
-ฟอร์ม `method="post"` ที่เพิ่มใหม่ต้องมี `<?php echo csrf_field();?>` และไฟล์นอก `admin/` เปิดผ่านเว็บไม่ได้
+ฟอร์ม `method="post"` ที่เพิ่มใหม่ต้องมี `<?php echo csrf_field();?>` และไฟล์นอก `admin/` เปิดผ่านเว็บไม่ได้ ยกเว้น `http.php` ที่ต้องมี token
 ทั้งสองด่านไม่ใช่ระบบผู้ใช้ อย่านำ server นี้ไปเปิดออนไลน์
 
 ถ้าต้องการใช้ `run_code` ให้เปิด `run_code.enabled=true` และกำหนด `run_code.allowed_paths`
@@ -160,6 +160,20 @@ tool ในกลุ่มที่ปิดจะไม่ถูก list แล
   ปลอดภัย (เช่น `"10"` → `10`, `"true"` → `true`) จะถูก coerce ให้อัตโนมัติ ปิดได้ผ่าน `tools.validate_args = false`
 
 ---
+
+## MCP ผ่าน HTTP (`http.php`)
+
+สำหรับโปรแกรมในเครื่องนี้ที่เปิดโปรเซส stdio เองไม่ได้ เช่นหน้าแชตของโปรเจ็ค `ai` (ดู `ai/docs/31-web-chat.md`)
+ใช้เว็บเซิร์ฟเวอร์เดิม ไม่มีโปรแกรมรันค้างเพิ่ม
+
+1. สร้าง token: `php -r 'echo bin2hex(random_bytes(24));'`
+2. ใส่ `http.token` ใน `config.php` (ดู `config.example.php`) token ว่างหรือสั้นกว่า 32 ตัว = ปิด
+3. เรียก `POST http://localhost/mcp/http.php` ด้วย `Authorization: Bearer <token>`
+
+- รับเฉพาะคำขอจากเครื่องนี้ ชื่อโฮสต์ `localhost` / `127.0.0.1` / `[::1]` และไม่มี header `Origin` (หน้าเว็บเรียกไม่ได้)
+- เห็นและเรียกได้เฉพาะ tool ใน `http.tools` ค่าเริ่มต้นอ่านอย่างเดียว: `file_context_*`, `db_list_*`, `db_describe_table`, `db_query`, `nowjs_api`, `nowjs_get_guide`, `nowjs_check`, `knowledge_search`, `knowledge_get`
+- `http.allowed_paths` จำกัดโฟลเดอร์ให้แคบกว่า `file_context.allowed_paths`
+- ไม่เก็บสถานะ ตอบเป็น JSON ทีละคำขอ ไม่มี SSE และไม่ส่งกฎของ AI (agent rules) เพราะช่องนี้แก้โค้ดไม่ได้
 
 ## Connect กับ VSCode
 
@@ -374,7 +388,7 @@ AI rewrite เป็น optional:
 ### 📄 File-aware Context
 | Tool | Description |
 |------|-------------|
-| `file_context_get` | อ่านไฟล์พร้อมสรุป structure และ preview content |
+| `file_context_get` | อ่านไฟล์พร้อมสรุป structure และ preview content · `start_line` + `preview_lines` อ่านเฉพาะช่วงของไฟล์ยาว |
 | `file_context_search` | ค้นหา text/pattern ใน directory ที่อนุญาต |
 | `file_context_summary` | สรุปโครงสร้าง directory สำหรับการเขียนต่อยอด |
 
