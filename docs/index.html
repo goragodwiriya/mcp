@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="th" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Knowledge MCP Server — ฐานความรู้และความจำสำหรับ AI editor</title>
+  <meta name="description" content="MCP Server local-first ด้วย PHP + MySQL สำหรับจัดเก็บ knowledge, project memory, global memory และ database tools แบบ read-only ออกแบบสำหรับ Now.js + Kotchasan">
+  <meta name="theme-color" content="#0b1020">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Personal Knowledge MCP Server">
+  <meta property="og:description" content="ฐานความรู้และความจำระยะยาวสำหรับ AI editor — local-first ด้วย PHP + MySQL">
+  <meta property="og:url" content="https://goragodwiriya.github.io/mcp/">
+  <meta property="og:image" content="https://goragodwiriya.github.io/mcp/assets/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Personal Knowledge MCP Server">
+  <meta name="twitter:description" content="ฐานความรู้และความจำระยะยาวสำหรับ AI editor — local-first ด้วย PHP + MySQL">
+  <meta name="twitter:image" content="https://goragodwiriya.github.io/mcp/assets/og-image.png">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('pkmcp-theme'); } catch (e) {}
+      if (!t) t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">ข้ามไปที่เนื้อหา</a>
+
+  <header class="site-header" id="top">
+    <div class="container nav-wrap">
+      <a class="brand" href="#top" aria-label="Personal Knowledge MCP Server">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <rect x="1.5" y="1.5" width="29" height="29" rx="8" stroke="url(#bm)" stroke-width="2"/>
+            <path d="M10 22V10h3l6 8v-8h3v12h-3l-6-8v8h-3z" fill="url(#bm)"/>
+            <circle cx="23" cy="9" r="2.4" fill="#34d399"/>
+            <defs>
+              <linearGradient id="bm" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#34d399"/><stop offset="1" stop-color="#38bdf8"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span class="brand-text">Personal Knowledge <span class="brand-accent">MCP</span></span>
+      </a>
+
+      <button class="nav-toggle" type="button" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="nav-links">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <nav class="nav-links" id="nav-links" aria-label="เมนูหลัก">
+        <a href="#features">ความสามารถ</a>
+        <a href="#workflow">แนวทางใช้งาน</a>
+        <a href="#tools">เครื่องมือ</a>
+        <a href="#quickstart">เริ่มต้น</a>
+        <a href="#safety">ความปลอดภัย</a>
+        <a class="nav-github" href="https://github.com/goragodwiriya/mcp" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 2.87-.39c.97 0 1.96.13 2.87.39 2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.38-5.26 5.67.41.35.77 1.05.77 2.12v3.14c0 .3.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          GitHub
+        </a>
+        <button class="theme-toggle" type="button" aria-label="สลับโหมดสว่าง/มืด" title="สลับโหมดสว่าง/มืด">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow-badge">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            Local-first · PHP 8+ · MySQL/MariaDB · MIT
+          </span>
+          <h1>ฐานความรู้และความจำ<br>สำหรับ <span class="gradient-text">AI editor</span></h1>
+          <p class="lead">
+            MCP Server ที่เก็บ knowledge, project memory, global memory และ session continuity
+            ไว้ในเครื่องคุณ พร้อม database tools แบบ read-only
+            ออกแบบมาให้ทุกโปรเจ็ค <strong>Now.js + Kotchasan</strong> ไปในทิศทางเดียวกัน
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#quickstart">
+              เริ่มต้นใช้งาน
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/goragodwiriya/mcp" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 2.87-.39c.97 0 1.96.13 2.87.39 2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.38-5.26 5.67.41.35.77 1.05.77 2.12v3.14c0 .3.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+              ดูซอร์สบน GitHub
+            </a>
+          </div>
+
+          <dl class="stats" aria-label="สรุปตัวเลขสำคัญ">
+            <div class="stat">
+              <dt>Tools</dt>
+              <dd><span class="stat-num" data-count="95">95</span></dd>
+            </div>
+            <div class="stat">
+              <dt>กลุ่มเครื่องมือ</dt>
+              <dd><span class="stat-num" data-count="16">16</span></dd>
+            </div>
+            <div class="stat">
+              <dt>ระดับความรู้</dt>
+              <dd><span class="stat-num" data-count="3">3</span></dd>
+            </div>
+            <div class="stat">
+              <dt>Local-first</dt>
+              <dd><span class="stat-num">100%</span></dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="hero-visual" aria-label="ตัวอย่างการเรียกใช้งาน MCP">
+          <div class="terminal">
+            <div class="terminal-bar">
+              <span class="dot red" aria-hidden="true"></span>
+              <span class="dot yellow" aria-hidden="true"></span>
+              <span class="dot green" aria-hidden="true"></span>
+              <span class="terminal-title">php server.php — MCP stdio</span>
+            </div>
+            <pre class="terminal-body"><code><span class="c-dim">// request</span>
+{
+  <span class="c-key">"jsonrpc"</span>: <span class="c-str">"2.0"</span>,
+  <span class="c-key">"id"</span>: <span class="c-num">1</span>,
+  <span class="c-key">"method"</span>: <span class="c-str">"tools/call"</span>,
+  <span class="c-key">"params"</span>: {
+    <span class="c-key">"name"</span>: <span class="c-str">"project_context"</span>,
+    <span class="c-key">"arguments"</span>: { <span class="c-key">"project"</span>: <span class="c-str">"booking"</span> }
+  }
+}
+
+<span class="c-dim">// response</span>
+{
+  <span class="c-key">"result"</span>: {
+    <span class="c-key">"content"</span>: [{
+      <span class="c-key">"type"</span>: <span class="c-str">"text"</span>,
+      <span class="c-key">"text"</span>: <span class="c-str">"🧭 Context packet…"</span>
+    }]
+  }
+}</code></pre>
+          </div>
+
+          <div class="float-card float-card-1" aria-hidden="true">
+            <span class="fc-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+            </span>
+            <div>
+              <strong>Project Context</strong>
+              <span>summary-first</span>
+            </div>
+          </div>
+          <div class="float-card float-card-2" aria-hidden="true">
+            <span class="fc-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+            </span>
+            <div>
+              <strong>Read-only DB</strong>
+              <span>SELECT · SHOW · EXPLAIN</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">ความสามารถหลัก</span>
+          <h2>ทุกอย่างที่ AI editor ต้องรู้ <span class="gradient-text">อยู่ในที่เดียว</span></h2>
+          <p>ไม่ต้องเริ่มอธิบายโปรเจ็คใหม่ทุก session — ความรู้ แบบแผน และบริบทถูกจัดเก็บเป็นระบบ</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-emerald" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
+            </span>
+            <h3>Knowledge Base พร้อมลำดับความน่าเชื่อถือ</h3>
+            <p>ค้นหาด้วย full-text + LIKE fallback แยก <code>framework</code>, <code>project</code>, <code>operations</code> รองรับประวัติฉบับเดิม การเชื่อมโยง knowledge graph และ Article Studio</p>
+            <ul class="mini-list">
+              <li>runtime-verified &gt; source-validated &gt; doc-based &gt; draft</li>
+              <li>canonical, pattern, runbook, gotcha, reference</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-sky" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 0-7 7c0 2.4 1.2 4.5 3 5.7V19a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-4.3c1.8-1.2 3-3.3 3-5.7a7 7 0 0 0-7-7z"/><path d="M9 22h6M12 6v5M9.5 8.5h5"/></svg>
+            </span>
+            <h3>Project &amp; Global Memory</h3>
+            <p>เก็บ quick facts ของแต่ละ repo และมาตรฐานที่ใช้ข้ามทุกโปรเจ็ค เริ่ม session ใหม่ด้วย <code>project_context</code> ที่สรุป memory, knowledge, digests และกิจกรรมล่าสุดให้ทันที</p>
+            <ul class="mini-list">
+              <li>project_remember / project_recall / project_activity</li>
+              <li>session_digests เก็บ continuity ข้ามวัน</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-violet" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+            </span>
+            <h3>Database Tools แบบ Read-only</h3>
+            <p>สำรวจ schema, tables, columns และ query ข้อมูลพร้อม execution plan ได้ทันที ระบบสร้างบัญชี MySQL อ่านอย่างเดียวให้อัตโนมัติ ผูกกับ loopback และจำกัดเฉพาะฐานที่เลือก</p>
+            <ul class="mini-list">
+              <li>db_list_schemas, db_list_tables, db_describe_table</li>
+              <li>db_query รองรับ SELECT / SHOW / DESCRIBE พร้อม limit</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-amber" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+            </span>
+            <h3>Now.js Toolkit</h3>
+            <p>เครื่องมือเฉพาะสำหรับสแตก Now.js + Kotchasan — สำรวจโมดูล ตรวจ API กับ source จริง ตรวจโค้ดก่อนเขียน หาตัวอย่าง และดึงคู่มือที่ตรงหัวข้อ</p>
+            <ul class="mini-list">
+              <li>nowjs_inspect, nowjs_api, nowjs_validate_code</li>
+              <li>nowjs_design_module, nowjs_find_example, nowjs_get_guide</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-rose" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            </span>
+            <h3>Code Studio &amp; Security</h3>
+            <p>วางแผน เขียน ตรวจ และ refactor ใน flow เดียว พร้อมสแกนช่องโหว่ที่เข้าใจ Kotchasan และ Now.js เก็บ runtime error เป็น gotcha และทดสอบโค้ด PHP ในเครื่องได้อย่างปลอดภัย</p>
+            <ul class="mini-list">
+              <li>code_plan, code_validate, code_mode, code_diff</li>
+              <li>security_scan, run_code, error_learn</li>
+            </ul>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon icon-cyan" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            </span>
+            <h3>File-aware Context &amp; Cross-project Insight</h3>
+            <p>อ่านไฟล์ ค้นหา และสรุปโครงสร้างโปรเจ็คภายใน <code>allowed_paths</code> เท่านั้น พร้อมระบบกันไฟล์ลับและค้นหาแบบแผนที่ใช้ข้ามหลายโปรเจ็ค</p>
+            <ul class="mini-list">
+              <li>file_context_get / search / summary</li>
+              <li>cross_project_insight, context_rank, pattern engine</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="feature-wide reveal">
+          <div class="feature-wide-copy">
+            <span class="eyebrow">MCP Protocol &amp; HTTP</span>
+            <h3>ใช้ได้ทั้ง stdio และ HTTP ในเครื่อง</h3>
+            <p>
+              รองรับ protocol <code>2024-11-05</code>, <code>2025-03-26</code> และ <code>2025-06-18</code>
+              ส่งกฎของเอเจนต์ชุดเดียวกันให้ client ทุกค่าย มี tool annotations, schema validation
+              และจำลองกฎจาก cache ได้แม้ MySQL ล่ม
+            </p>
+            <p>
+              โปรแกรมในเครื่องที่เปิดโปรเซส stdio เองไม่ได้ เรียกผ่าน <code>POST http://localhost/mcp/http.php</code>
+              ด้วย Bearer token ได้ โดยค่าเริ่มต้นเห็นเฉพาะ tool อ่านอย่างเดียว
+            </p>
+            <div class="tag-row">
+              <span class="tag">stdio</span>
+              <span class="tag">HTTP JSON</span>
+              <span class="tag">Bearer token</span>
+              <span class="tag">tool annotations</span>
+              <span class="tag">schema validation</span>
+              <span class="tag">offline rules cache</span>
+            </div>
+          </div>
+          <div class="feature-wide-visual" aria-hidden="true">
+            <div class="orbit">
+              <div class="orbit-center">
+                <svg viewBox="0 0 32 32" width="34" height="34" fill="none"><path d="M8 24V8h4l8 11V8h4v16h-4L12 13v11H8z" fill="currentColor"/></svg>
+                <span>MCP Server</span>
+              </div>
+              <span class="orbit-chip chip-1">VS Code</span>
+              <span class="orbit-chip chip-2">Claude Desktop</span>
+              <span class="orbit-chip chip-3">Web Chat</span>
+              <span class="orbit-chip chip-4">Antigravity</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="workflow">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Local-first workflow</span>
+          <h2>ทำงานจริงกับ AI อย่างมี<span class="gradient-text">บริบทต่อเนื่อง</span></h2>
+          <p>จาก import เอกสาร ไปจนถึง session ถัดไป — ข้อมูลอยู่ในเครื่องคุณทั้งหมด</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step-num">01</span>
+            <div class="step-body">
+              <h3>Import เอกสารและ source</h3>
+              <p>นำเข้า docs/source ของ Kotchasan และ Now.js เป็น <code>framework</code> knowledge พร้อม metadata ครบ</p>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-num">02</span>
+            <div class="step-body">
+              <h3>สรุปเป็น canonical knowledge</h3>
+              <p>กลั่นหัวข้อสำคัญ เช่น routing, MVC, CSS, build ให้เป็น knowledge ระดับ canonical และ pattern</p>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-num">03</span>
+            <div class="step-body">
+              <h3>เก็บกฎร่วมและบริบทโปรเจ็ค</h3>
+              <p><code>global_memory</code> เก็บมาตรฐานทุก repo · <code>project_memory</code> เก็บ quick facts ของแต่ละโปรเจ็ค</p>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-num">04</span>
+            <div class="step-body">
+              <h3>เริ่ม session ด้วย context เดิม</h3>
+              <p>เรียก <code>project_context</code> เพื่อดึง summary, memory, digests และ recent activity กลับมาก่อนลงมือ</p>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-num">05</span>
+            <div class="step-body">
+              <h3>ตรวจงานและบันทึกบทเรียน</h3>
+              <p>ใช้ security scan, validate code และ <code>error_learn</code> เก็บวิธีแก้ที่ยืนยันแล้วเป็น gotcha</p>
+            </div>
+          </li>
+          <li class="step reveal">
+            <span class="step-num">06</span>
+            <div class="step-body">
+              <h3>เก็บ continuity ข้ามวัน</h3>
+              <p><code>session_digests</code> สรุป session ล่าสุดไว้ให้ session ถัดไปหยิบกลับมาใช้ต่อได้ทันที</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="tools">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">16 กลุ่มเครื่องมือ · 95 tools</span>
+          <h2>เปิดเฉพาะกลุ่มที่ใช้ <span class="gradient-text">ประหยัด context</span></h2>
+          <p>เปิดทั้งหมดกิน context ราว 12k+ tokens ต่อ session — เลือกกลุ่มผ่าน <code>tools.enabled_groups</code> ใน <code>config.php</code> ได้</p>
+        </div>
+
+        <div class="tools-grid">
+          <div class="tool-group reveal"><code>knowledge</code><span>เพิ่ม แก้ ค้นหา เชื่อมโยง และดูประวัติความรู้</span></div>
+          <div class="tool-group reveal"><code>projects</code><span>project memory, context และ activity</span></div>
+          <div class="tool-group reveal"><code>global_memory</code><span>มาตรฐานและข้อกำหนดข้ามโปรเจ็ค</span></div>
+          <div class="tool-group reveal"><code>snippets</code><span>บันทึกและค้นหา code snippet</span></div>
+          <div class="tool-group reveal"><code>session_digests</code><span>สรุป session เพื่อ continuity</span></div>
+          <div class="tool-group reveal"><code>database</code><span>สำรวจและอ่านฐานข้อมูลแบบ read-only</span></div>
+          <div class="tool-group reveal"><code>file_context</code><span>อ่านไฟล์ ค้นหา และสรุปโครงสร้าง</span></div>
+          <div class="tool-group reveal"><code>code_gen</code><span>วางแผน ตรวจสอบ และ orchestrate โค้ด</span></div>
+          <div class="tool-group reveal"><code>nowjs</code><span>Now.js Toolkit สำหรับ Now.js + Kotchasan</span></div>
+          <div class="tool-group reveal"><code>patterns</code><span>pattern engine และ reusable patterns</span></div>
+          <div class="tool-group reveal"><code>context_rank</code><span>จัดอันดับ context ที่ควรใช้ก่อน</span></div>
+          <div class="tool-group reveal"><code>importer</code><span>นำเข้าไฟล์และโฟลเดอร์พร้อม chunking</span></div>
+          <div class="tool-group reveal"><code>evolution</code><span>auto promote และ code diff</span></div>
+          <div class="tool-group reveal"><code>handoff</code><span>ส่งต่องานที่ยังไม่จบ</span></div>
+          <div class="tool-group reveal"><code>project_rules</code><span>กฎของเอเจนต์ใน KB</span></div>
+          <div class="tool-group reveal"><code>api_contract</code><span>ตรวจชื่อ API กับ source และเอกสาร</span></div>
+        </div>
+
+        <div class="callout reveal">
+          <span class="callout-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="4"/></svg>
+          </span>
+          <p><strong>Core profile:</strong> เปิด 7 กลุ่มที่ใช้บ่อย (<code>knowledge</code>, <code>projects</code>, <code>global_memory</code>, <code>database</code>, <code>file_context</code>, <code>handoff</code>, <code>project_rules</code>) เหลือ 38 tools และลดขนาด <code>tools/list</code> ลงราวครึ่งหนึ่ง</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="quickstart">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Quick Start</span>
+          <h2>ติดตั้งและรันได้ใน <span class="gradient-text">ไม่กี่นาที</span></h2>
+          <p>ต้องมี PHP 8.0+ และ MySQL 5.7+ หรือ MariaDB 10.2+</p>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="qs-steps">
+            <div class="qs-step reveal">
+              <h3><span>1</span> สร้างฐานข้อมูล</h3>
+              <div class="code-block">
+                <pre><code>mysql -u root -p &lt; db/init.sql</code></pre>
+              </div>
+              <p>ไฟล์นี้ bootstrap ทั้ง schema และ seed ชุดเริ่มต้นในคำสั่งเดียว</p>
+            </div>
+
+            <div class="qs-step reveal">
+              <h3><span>2</span> ตั้งค่า config</h3>
+              <div class="code-block">
+                <pre><code>cp config.example.php config.php
+# แก้ไข config.php ใส่ DB credentials ที่ถูกต้อง</code></pre>
+              </div>
+              <p><code>config.php</code> เป็นไฟล์ local-only และถูก ignore ตอน publish</p>
+            </div>
+
+            <div class="qs-step reveal">
+              <h3><span>3</span> ทดสอบ MCP server</h3>
+              <div class="code-block">
+                <pre><code>echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}' \
+  | php server.php</code></pre>
+              </div>
+            </div>
+
+            <div class="qs-step reveal">
+              <h3><span>4</span> Import framework references</h3>
+              <div class="code-block">
+                <pre><code>php admin/import_framework_refs.php
+php admin/import_framework_refs.php --list-profiles</code></pre>
+              </div>
+            </div>
+
+            <div class="qs-step reveal">
+              <h3><span>5</span> รัน smoke test / test suite</h3>
+              <div class="code-block">
+                <pre><code>php admin/smoke_test.php
+php tests/run_all.php</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <aside class="connect-panel reveal" aria-label="เชื่อมต่อกับ client">
+            <div class="connect-head">
+              <h3>เชื่อมต่อกับ AI client</h3>
+              <p>เพิ่ม config นี้ใน editor หรือแอปที่รองรับ MCP</p>
+            </div>
+            <div class="tabs">
+              <div class="tab-list" role="tablist" aria-label="เลือก client">
+                <button class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-vscode" id="tab-vscode-btn" type="button">VS Code</button>
+                <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-claude" id="tab-claude-btn" type="button">Claude Desktop</button>
+              </div>
+              <div class="tab-panel active" role="tabpanel" id="tab-vscode" aria-labelledby="tab-vscode-btn">
+                <div class="code-block">
+                  <pre><code>{
+  "mcp": {
+    "servers": {
+      "personal-kb": {
+        "type": "stdio",
+        "command": "php",
+        "args": ["/path/to/mcp/server.php"]
+      }
+    }
+  }
+}</code></pre>
+                </div>
+              </div>
+              <div class="tab-panel" role="tabpanel" id="tab-claude" aria-labelledby="tab-claude-btn" hidden>
+                <div class="code-block">
+                  <pre><code>{
+  "mcpServers": {
+    "personal-kb": {
+      "command": "php",
+      "args": ["/path/to/mcp/server.php"]
+    }
+  }
+}</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div class="connect-note">
+              <strong>ทางเลือก: MCP ผ่าน HTTP</strong>
+              <p>สร้าง token แล้วใส่ <code>http.token</code> ใน <code>config.php</code> จากนั้นเรียก <code>POST http://localhost/mcp/http.php</code> ด้วย <code>Authorization: Bearer &lt;token&gt;</code></p>
+            </div>
+
+            <a class="btn btn-ghost btn-sm" href="https://github.com/goragodwiriya/mcp#readme" target="_blank" rel="noopener">อ่านคู่มือฉบับเต็มใน README</a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="safety">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">ขอบเขตความปลอดภัย</span>
+          <h2>ออกแบบมาให้รัน <span class="gradient-text">บนเครื่องตัวเอง</span></h2>
+          <p>ข้อมูลความรู้และฐานข้อมูลอยู่ในเครื่องคุณ — server นี้ไม่ใช่ระบบผู้ใช้สำหรับออนไลน์</p>
+        </div>
+
+        <div class="safety-grid">
+          <article class="safety-card reveal">
+            <span class="safety-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <h3>Admin เปิดได้เฉพาะ localhost</h3>
+            <p>หน้า <code>admin/</code> ไม่มี login จึงเปิดผ่าน <code>localhost</code> / <code>127.0.0.1</code> เท่านั้น ฟอร์มที่เพิ่มใหม่ทุกฟอร์มมี CSRF token</p>
+          </article>
+          <article class="safety-card reveal">
+            <span class="safety-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+            </span>
+            <h3>Database read-only</h3>
+            <p><code>db_query</code> รับเฉพาะ SELECT, SHOW, DESCRIBE และ DESC พร้อมจำกัดจำนวนแถว ระบบซ่อนฐานระบบและบัญชีอ่านที่ผูกกับ loopback</p>
+          </article>
+          <article class="safety-card reveal">
+            <span class="safety-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v5M12 16h.01"/></svg>
+            </span>
+            <h3>Secret guard</h3>
+            <p>ไฟล์ที่มีรหัสผ่านหรือคีย์อ่านและนำเข้าไม่ได้แม้อยู่ใต้ <code>allowed_paths</code> และค่าลับถูกแทนด้วย <code>[hidden]</code> ก่อนบันทึก log</p>
+          </article>
+          <article class="safety-card reveal">
+            <span class="safety-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 4 5.8 4 9s-1.5 6.3-4 9c-2.5-2.7-4-5.8-4-9s1.5-6.3 4-9z"/></svg>
+            </span>
+            <h3>HTTP เฉพาะเครื่องนี้</h3>
+            <p><code>http.php</code> ต้องมี Bearer token (32+ ตัว) รับคำขอจาก localhost และไม่มี header <code>Origin</code> — หน้าเว็บภายนอกเรียกไม่ได้</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container cta-inner reveal">
+        <div>
+          <h2>พร้อมเริ่มเก็บความรู้ถาวรให้ AI editor หรือยัง?</h2>
+          <p>clone repository แล้วรันตาม Quick Start ได้ทันที — ใช้ฟรีภายใต้ MIT License</p>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/goragodwiriya/mcp" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 2.87-.39c.97 0 1.96.13 2.87.39 2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.73.81 1.18 1.83 1.18 3.09 0 4.41-2.7 5.38-5.26 5.67.41.35.77 1.05.77 2.12v3.14c0 .3.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+            Clone จาก GitHub
+          </a>
+          <a class="btn btn-ghost" href="#quickstart">ดูขั้นตอนติดตั้ง</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+            <path d="M10 22V10h3l6 8v-8h3v12h-3l-6-8v8h-3z" fill="url(#fm)"/>
+            <defs><linearGradient id="fm" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#34d399"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+          </svg>
+        </span>
+        <div>
+          <strong>Personal Knowledge MCP Server</strong>
+          <span>Local-first knowledge &amp; context server สำหรับ Now.js + Kotchasan</span>
+        </div>
+      </div>
+      <nav class="footer-links" aria-label="ลิงก์ส่วนท้าย">
+        <a href="https://github.com/goragodwiriya/mcp" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/goragodwiriya/mcp#readme" target="_blank" rel="noopener">README</a>
+        <a href="https://github.com/goragodwiriya/mcp/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      </nav>
+    </div>
+    <div class="container footer-bottom">
+      <span>© 2026 Goragod Wiriya · MIT License</span>
+      <span>PHP 8+ · MySQL/MariaDB · MCP</span>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

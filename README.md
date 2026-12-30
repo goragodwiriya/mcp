@@ -1,5 +1,7 @@
 # Personal Knowledge MCP Server
 
+> หน้าแนะนำโปรเจ็ค: https://goragodwiriya.github.io/mcp/
+
 MCP Server สำหรับจัดเก็บความรู้และ context ให้ AI editor ใช้งานแบบ local-first
 พร้อม database tools แบบ read-only ในโปรเจกต์เดียวกัน
 เวอร์ชันนี้ออกแบบให้ใช้กับ **Now.js** + **Kotchasan** เป็นหลัก เพื่อให้ทุกโปรเจกต์ไปในทิศทางเดียวกัน
